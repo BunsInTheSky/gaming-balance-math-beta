@@ -2,17 +2,17 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Verified Gaming & Balance Math Beta",
-    "version": "1.0.0-beta",
-    "description": "Read-only signed gaming and balance math, with a separate quarantined suggestion box. Suggestions never alter verified data."
+    "version": "2.0.0-beta",
+    "description": "Read-only signed gaming and balance math for GitHub Pages. Future write endpoints are preview-only and are not hosted on this static site."
   },
   "servers": [
     {
-      "url": "https://bunsinthesky.github.io/gaming-balance-math-beta/",
-      "description": "Canonical public GitHub Pages base URL. Relative ./ paths also work from the site root."
+      "url": "https://bunsinthesky.github.io/gaming-balance-math-beta",
+      "description": "Canonical public GitHub Pages origin. Path keys below are rooted at this server URL."
     }
   ],
   "paths": {
-    "./data/math_bundle.json": {
+    "/data/math_bundle.json": {
       "get": {
         "operationId": "getMathBundle",
         "summary": "Get the signed public math bundle",
@@ -30,7 +30,7 @@
         }
       }
     },
-    "./public-key.txt": {
+    "/public-key.txt": {
       "get": {
         "operationId": "getPublicKey",
         "summary": "Get the Ed25519 public verification key",
@@ -48,48 +48,17 @@
         }
       }
     },
-    "./api/verify": {
-      "post": {
-        "operationId": "verifyBundle",
-        "summary": "Verify a signed bundle",
-        "description": "Checks the Ed25519 signature and snapshot digest. Maximum request body: 262144 bytes.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Bundle"
-              }
-            }
-          }
-        },
+    "/llms.txt": {
+      "get": {
+        "operationId": "getLlmsGuide",
+        "summary": "Get the guide for people and AI assistants",
         "responses": {
           "200": {
-            "description": "Verification result, including when the signature is invalid.",
+            "description": "Plain-text site guide",
             "content": {
-              "application/json": {
+              "text/plain": {
                 "schema": {
-                  "$ref": "#/components/schemas/Verification"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Malformed request or oversized body.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Verification"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden origin.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Verification"
+                  "type": "string"
                 }
               }
             }
@@ -97,31 +66,45 @@
         }
       }
     },
-    "./api/suggest": {
+    "/schemas/intake_schema.json": {
+      "get": {
+        "operationId": "getIntakeSchema",
+        "summary": "Get the static suggestion-box intake schema",
+        "responses": {
+          "200": {
+            "description": "JSON Schema draft 2020-12 for copy-paste suggestion payloads",
+            "content": {
+              "application/schema+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/suggest": {
       "post": {
-        "operationId": "submitSuggestion",
-        "summary": "Send a suggestion to the quarantined holding pen",
-        "description": "Maximum body 4096 bytes. Plain text only; no links, markup, encoded text, file paths, uploads, or personal information. All submissions, including rejected attempts, count toward the default limit of 10 per IP per rolling hour.",
+        "operationId": "submitSuggestionPreview",
+        "summary": "Preview-only quarantined suggestion intake",
+        "description": "Tagged preview. This POST endpoint is not hosted on static GitHub Pages. The public site only builds a copy-paste JSON payload for later quarantined review.",
+        "tags": [
+          "preview"
+        ],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/EdgeCase"
-                  },
-                  {
-                    "$ref": "#/components/schemas/MissingSpecialty"
-                  }
-                ]
+                "$ref": "#/components/schemas/Intake"
               }
             }
           }
         },
         "responses": {
           "201": {
-            "description": "Saved for review; verified data unchanged.",
+            "description": "Preview receipt if a future review server accepts the payload.",
             "content": {
               "application/json": {
                 "schema": {
@@ -131,52 +114,10 @@
             }
           },
           "400": {
-            "description": "Malformed request or body exceeds the size limit.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Request is not from the permitted local origin.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
+            "description": "Malformed request or oversized body."
           },
           "422": {
-            "description": "Invalid or disallowed fields.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Rate limit exceeded.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "headers": {
-              "Retry-After": {
-                "description": "Seconds until another attempt is allowed.",
-                "schema": {
-                  "type": "integer"
-                }
-              }
-            }
+            "description": "Invalid or disallowed fields."
           }
         }
       }
@@ -195,54 +136,11 @@
         ],
         "properties": {
           "snapshot": {
-            "type": "object",
-            "required": [
-              "bundle_version",
-              "filter",
-              "tables"
-            ],
-            "properties": {
-              "bundle_version": {
-                "type": "integer"
-              },
-              "filter": {
-                "type": "object"
-              },
-              "tables": {
-                "type": "object",
-                "additionalProperties": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/Record"
-                  }
-                }
-              }
-            }
+            "type": "object"
           },
           "manifest": {
             "type": "object",
-            "description": "Ed25519 signs the canonical UTF-8 JSON of this object: sorted keys, no extra whitespace.",
-            "required": [
-              "sha256",
-              "signature_algorithm"
-            ],
-            "properties": {
-              "signature_algorithm": {
-                "const": "Ed25519"
-              },
-              "sha256": {
-                "type": "object",
-                "required": [
-                  "snapshot.json"
-                ],
-                "properties": {
-                  "snapshot.json": {
-                    "type": "string",
-                    "pattern": "^[0-9a-f]{64}$"
-                  }
-                }
-              }
-            }
+            "description": "Ed25519 signs the canonical UTF-8 JSON of this object: sorted keys, compact separators, ASCII escaping."
           },
           "signature": {
             "type": "string",
@@ -253,136 +151,8 @@
           }
         }
       },
-      "Record": {
-        "type": "object",
-        "description": "Public verification record.",
-        "required": [
-          "id",
-          "visibility",
-          "truth_status",
-          "verification_hash"
-        ],
-        "properties": {
-          "id": {
-            "type": "integer"
-          },
-          "visibility": {
-            "const": "PUBLIC_SAFE"
-          },
-          "truth_status": {
-            "const": "VERIFIED"
-          },
-          "verification_hash": {
-            "type": "string",
-            "pattern": "^[0-9a-f]{64}$"
-          },
-          "verified_date_et": {
-            "type": "string",
-            "format": "date"
-          },
-          "tests_run": {
-            "type": "integer"
-          },
-          "tests_passed": {
-            "type": "integer"
-          }
-        },
-        "additionalProperties": true
-      },
-      "Verification": {
-        "type": "object",
-        "required": [
-          "valid",
-          "reason"
-        ],
-        "properties": {
-          "valid": {
-            "type": "boolean"
-          },
-          "reason": {
-            "type": "string"
-          }
-        }
-      },
-      "EdgeCase": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "type",
-          "entry_id",
-          "input",
-          "details"
-        ],
-        "properties": {
-          "type": {
-            "const": "edge_case"
-          },
-          "entry_id": {
-            "type": "string",
-            "enum": [
-              "11",
-              "12",
-              "13",
-              "14"
-            ],
-            "description": "Published verified entry ID."
-          },
-          "input": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 120,
-            "pattern": "\\S",
-            "description": "Inputs tried. Plain text only."
-          },
-          "details": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 500,
-            "pattern": "\\S",
-            "description": "What looked off. Plain text only."
-          }
-        }
-      },
-      "MissingSpecialty": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "type",
-          "input",
-          "details"
-        ],
-        "properties": {
-          "type": {
-            "const": "missing_specialty"
-          },
-          "entry_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "enum": [
-              "11",
-              "12",
-              "13",
-              "14",
-              null
-            ]
-          },
-          "input": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 120,
-            "pattern": "\\S",
-            "description": "Requested specialty name. Plain text only."
-          },
-          "details": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 500,
-            "pattern": "\\S",
-            "description": "Why the specialty is needed. Plain text only."
-          }
-        }
+      "Intake": {
+        "$ref": "./schemas/intake_schema.json"
       },
       "Receipt": {
         "type": "object",
@@ -399,17 +169,6 @@
             "const": "QUARANTINED"
           },
           "message": {
-            "type": "string"
-          }
-        }
-      },
-      "Error": {
-        "type": "object",
-        "required": [
-          "error"
-        ],
-        "properties": {
-          "error": {
             "type": "string"
           }
         }

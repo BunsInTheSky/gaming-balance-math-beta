@@ -1,0 +1,830 @@
+#!/usr/bin/env python3
+"""Generate index.html and llms.txt deterministically from the signed bundle."""
+
+from __future__ import annotations
+
+import argparse
+import html
+import json
+import math
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+BUNDLE_PATH = ROOT / "data" / "math_bundle.json"
+KEY_PATH = ROOT / "public-key.txt"
+INDEX_PATH = ROOT / "index.html"
+LLMS_PATH = ROOT / "llms.txt"
+PAGES_BASE = "https://bunsinthesky.github.io/gaming-balance-math-beta"
+RECORD_IDS = ("11", "12", "13", "14")
+HEAD_BUDGET = 15000
+
+CHARTS = (
+    {
+        "record_id": "14",
+        "title": "How much stronger does each upgrade make you?",
+        "subtitle": "Geometric vs. damped sub-stage power scaling",
+        "takeaway": "Pure geometric jumps explode late, while damped sub-stage scaling keeps each upgrade meaningful.",
+    },
+    {
+        "record_id": "11",
+        "title": "How much faster can your abilities recharge?",
+        "subtitle": "Stat allocation, haste cap & 2.0s cooldown floor",
+        "takeaway": "Haste stops helping at 200 stat or a 2.0s cooldown; abilities under 2.0s ignore haste.",
+    },
+    {
+        "record_id": "12",
+        "title": "How often does your ability successfully activate?",
+        "subtitle": "Units vs. auras & exact 1/3 trigger threshold; 34% under integer CDR rounding",
+        "takeaway": "Strict zero-drop needs exact 1/3 cooldown reduction; integer rounding needs 34%.",
+    },
+)
+
+
+def canonical_bytes(value: object) -> bytes:
+    return json.dumps(
+        value,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    ).encode("utf-8")
+
+
+def load_inputs() -> tuple[dict, str]:
+    bundle = json.loads(BUNDLE_PATH.read_text(encoding="utf-8"))
+    public_key = KEY_PATH.read_text(encoding="utf-8")
+    return bundle, public_key
+
+
+def records_by_id(bundle: dict) -> list[dict]:
+    rows = bundle["snapshot"]["tables"]["verifications"]
+    indexed = {str(row["id"]): row for row in rows}
+    missing = [record_id for record_id in RECORD_IDS if record_id not in indexed]
+    if missing:
+        raise SystemExit(f"signed bundle is missing record IDs: {', '.join(missing)}")
+    return [indexed[record_id] for record_id in RECORD_IDS]
+
+
+def compact_value(value: object) -> str:
+    if isinstance(value, dict):
+        return ", ".join(f"{key}={compact_value(item)}" for key, item in value.items())
+    if isinstance(value, list):
+        return "[" + ", ".join(compact_value(item) for item in value) + "]"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
+
+
+def glance_example(example: dict) -> str:
+    incoming = compact_value(example.get("input", {}))
+    outgoing = compact_value(example.get("output", {}))
+    label = example.get("label", "worked example")
+    return f"{label}: {incoming} -> {outgoing}"
+
+
+def esc(value: object) -> str:
+    return html.escape(str(value), quote=True)
+
+
+def record_rows_html(rows: list[dict]) -> str:
+    parts = []
+    for row in rows:
+        examples = "".join(
+            f"<div class='ex'>{esc(glance_example(example))}</div>"
+            for example in row.get("worked_examples", [])
+        )
+        parts.append(
+            "<tr>"
+            f"<td class='id'>{esc(row['id'])}</td>"
+            "<td>"
+            f"<strong>{esc(row['title'])}</strong>"
+            f"<div class='q'>{esc(row['player_question'])}</div>"
+            f"<code>{esc(row['formula_expr'])}</code>"
+            f"{examples}"
+            f"<div class='meta'>Bounds: {esc(row['bounds'])}</div>"
+            f"<div class='meta'>Tip: {esc(row['player_tip'])}</div>"
+            "</td>"
+            f"<td class='hashcell'><code class='hash'>{esc(row['verification_hash'])}</code></td>"
+            "</tr>"
+        )
+    return "".join(parts)
+
+
+def locate_progress(step: float, growth: float, width1: float) -> tuple[int, int, float]:
+    remaining = float(step)
+    tier = 1
+    while True:
+        width = width1 * (growth ** (tier - 1))
+        if remaining < width or tier > 40:
+            progress = 0.0 if width <= 0 else remaining / width
+            sub_stage = min(3, int(progress * 3) + 1)
+            return tier, sub_stage, progress
+        remaining -= width
+        tier += 1
+
+
+def alpha_for_tier(tier: int, base: float, decay: float) -> float:
+    return base / (1.0 + decay * (tier - 1))
+
+
+def damped_power(tier: int, sub_stage: int, base_power: float, alpha_base: float, decay: float) -> float:
+    total = 0.0
+    for prior in range(1, tier):
+        total += 3.0 * alpha_for_tier(prior, alpha_base, decay)
+    total += (sub_stage - 1) * alpha_for_tier(tier, alpha_base, decay)
+    return base_power * math.exp(total)
+
+
+def svg_polyline(points: list[tuple[float, float]], color: str) -> str:
+    if not points:
+        return ""
+    coords = " ".join(f"{x:.2f},{y:.2f}" for x, y in points)
+    return (
+        f'<polyline fill="none" stroke="{color}" stroke-width="2.5" '
+        f'stroke-linejoin="round" points="{coords}"/>'
+    )
+
+
+def chart_svg(chart: dict, body: str, view: str = "0 0 340 222") -> str:
+    title = chart["title"]
+    desc = f"{chart['title']} {chart['subtitle']}. {chart['takeaway']}"
+    return (
+        f'<svg viewBox="{view}" role="img" aria-labelledby="c{chart["record_id"]}t c{chart["record_id"]}d">'
+        f'<title id="c{chart["record_id"]}t">{esc(title)}</title>'
+        f'<desc id="c{chart["record_id"]}d">{esc(desc)}</desc>'
+        f"{body}</svg>"
+    )
+
+
+def scaling_chart(row: dict, chart: dict) -> str:
+    params = row["parameters"]
+    width1 = float(params["tier1_width_steps"])
+    growth = float(params["tier_width_growth"])
+    base_power = float(params["base_power"])
+    alpha_base = float(params["damped_alpha_base"])
+    decay = float(params["damped_decay_k"])
+    series = {
+        "geo2": [],
+        "geo3": [],
+        "damped": [],
+    }
+    max_power = base_power
+    samples = []
+    for step in range(1, 351, 3):
+        tier, sub_stage, _progress = locate_progress(step, growth, width1)
+        geo2 = base_power * (2.0 ** (tier - 1))
+        geo3 = base_power * (3.0 ** (tier - 1))
+        damped = damped_power(tier, sub_stage, base_power, alpha_base, decay)
+        samples.append((step, geo2, geo3, damped))
+        max_power = max(max_power, geo2, geo3, damped)
+    log_max = math.log10(max_power)
+    log_min = math.log10(base_power)
+
+    def xy(step: float, power: float) -> tuple[float, float]:
+        x = 52 + (step - 1) * (266 / 349)
+        ratio = 0 if log_max == log_min else (math.log10(max(power, base_power)) - log_min) / (log_max - log_min)
+        y = 180 - ratio * 168
+        return x, y
+
+    for step, geo2, geo3, damped in samples:
+        series["geo2"].append(xy(step, geo2))
+        series["geo3"].append(xy(step, geo3))
+        series["damped"].append(xy(step, damped))
+    body = (
+        '<line x1="52" x2="318" y1="180" y2="180" stroke="#34445b"/>'
+        '<text x="185" y="216" text-anchor="middle" fill="#dbe4f0" font-size="11">Progression step</text>'
+        + svg_polyline(series["geo2"], "#7dd3fc")
+        + svg_polyline(series["geo3"], "#c4b5fd")
+        + svg_polyline(series["damped"], "#86efac")
+    )
+    return chart_svg(chart, body)
+
+
+def haste_chart(row: dict, chart: dict) -> str:
+    params = row["parameters"]
+    cap = float(params["HASTE_CAP_pct"]) / 100.0
+    floor = float(params["CD_FLOOR_s"])
+    gcd = float(params["GCD_MIN_s"])
+
+    def cd_eff(cd_base: float, haste_stat: float) -> float:
+        c_haste = min(cap, 0.001 * haste_stat)
+        if cd_base < floor:
+            return max(gcd, cd_base)
+        return max(gcd, max(floor, cd_base * (1.0 - c_haste)))
+
+    def xy(stat: float, cooldown: float) -> tuple[float, float]:
+        x = 52 + (stat - 109) * (266 / 191)
+        y = 180 - (cooldown / 8.0) * 168
+        return x, y
+
+    series = {8.0: [], 4.0: [], 1.5: []}
+    for stat in range(109, 301, 2):
+        for base in series:
+            series[base].append(xy(stat, cd_eff(base, stat)))
+    body = (
+        '<line x1="52" x2="318" y1="180" y2="180" stroke="#34445b"/>'
+        '<text x="185" y="216" text-anchor="middle" fill="#dbe4f0" font-size="11">Haste points</text>'
+        + svg_polyline(series[8.0], "#7dd3fc")
+        + svg_polyline(series[4.0], "#fcd34d")
+        + svg_polyline(series[1.5], "#86efac")
+    )
+    return chart_svg(chart, body)
+
+
+def trigger_chart(row: dict, chart: dict) -> str:
+    params = row["parameters"]
+    g0 = float(params["base_cooldown_s"])
+    threshold = float(params["trigger_interval_s"])
+
+    def successes(cdr_pct: float) -> int:
+        cooldown = g0 * (1.0 - cdr_pct / 100.0)
+        hits = 0
+        for attempt in range(60):
+            fire_at = attempt * threshold
+            ready_at = 0.0 if attempt == 0 else math.ceil((fire_at - 1e-12) / cooldown) * cooldown
+            if ready_at <= fire_at + 1e-9:
+                hits += 1
+                # strict timing: ability is ready only when cooldown has elapsed
+        # recount with a clean ready clock
+        hits = 0
+        ready_at = 0.0
+        for attempt in range(60):
+            fire_at = attempt * threshold
+            if ready_at <= fire_at + 1e-9:
+                hits += 1
+                ready_at = fire_at + cooldown
+        return hits
+
+    def xy(cdr: float, hits: int) -> tuple[float, float]:
+        x = 52 + cdr * (266 / 50)
+        y = 180 - (hits / 60) * 168
+        return x, y
+
+    points = [xy(cdr, successes(cdr)) for cdr in range(0, 51)]
+    body = (
+        '<line x1="52" x2="318" y1="180" y2="180" stroke="#34445b"/>'
+        '<text x="185" y="216" text-anchor="middle" fill="#dbe4f0" font-size="11">Cooldown reduction (%)</text>'
+        + svg_polyline(points, "#c4b5fd")
+    )
+    return chart_svg(chart, body)
+
+
+def charts_html(rows: list[dict]) -> str:
+    by_id = {str(row["id"]): row for row in rows}
+    builders = {
+        "14": scaling_chart,
+        "11": haste_chart,
+        "12": trigger_chart,
+    }
+    cards = []
+    for chart in CHARTS:
+        row = by_id[chart["record_id"]]
+        svg = builders[chart["record_id"]](row, chart)
+        cards.append(
+            '<article class="panel chart">'
+            f"<h3>{esc(chart['title'])}</h3>"
+            f"<p>{esc(chart['subtitle'])}</p>"
+            f"{svg}"
+            f"<p>{esc(chart['takeaway'])}</p>"
+            "</article>"
+        )
+    return "".join(cards)
+
+
+CSS = """
+:root{color-scheme:dark;--bg:#0b1220;--panel:#131e30;--line:#2c3c53;--text:#f1f5f9;--muted:#b6c3d5}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif}
+a{color:#bae6fd} .wrap{max-width:1180px;margin:auto;padding:0 20px}
+header{border-bottom:1px solid var(--line);background:#0f192a}
+.bar{display:flex;justify-content:space-between;gap:12px;padding:14px 0;flex-wrap:wrap}
+nav{display:flex;gap:8px;flex-wrap:wrap} nav a{font:600 12px ui-monospace,monospace;text-decoration:none;border:1px solid #40516a;border-radius:7px;padding:7px 9px}
+h1{font-size:clamp(32px,5vw,52px);line-height:1.08;margin:0 0 14px} .lead{font-size:18px;color:#d5dfec;max-width:980px}
+.hero{padding:28px 0 18px} section{margin:0 0 32px} h2{font-size:26px;margin:0 0 8px} h3{margin:0 0 8px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+.sub,.meta,.small,.q{color:var(--muted)} .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch} table{width:100%;border-collapse:collapse;font-size:13px} th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
+code,.hash,pre{font-family:ui-monospace,monospace;font-size:12px;overflow-wrap:anywhere} .hash{display:block} pre{white-space:pre-wrap;word-break:break-all;overflow-x:auto} td.id,th.id{white-space:nowrap;width:2.5rem}
+.ex{margin-top:6px} button,.button{font:inherit;font-weight:650;border-radius:8px;padding:9px 13px;cursor:pointer;border:1px solid #52647d;background:#1d2c42;color:#fff}
+.primary{background:#86efac;border-color:#86efac;color:#052e16} .danger{background:#3f1d25;border-color:#f87171;color:#fecaca}
+.actions{display:flex;gap:8px;flex-wrap:wrap} .receipt{margin-top:14px;padding:12px;border-radius:9px;background:#0b1423;border:1px solid var(--line)}
+.receipt.good{background:#102f23;border-color:#4ade80} .receipt.bad{background:#451820;border-color:#fb7185}
+.amber{background:#241e13;border:1px solid #a77b25} label{display:block;font-weight:650;margin:10px 0 4px}
+.key{font:12px ui-monospace,monospace;color:#fde68a;margin-left:6px}
+input,select,textarea{width:100%;background:#111827;color:#fff;border:1px solid #64748b;border-radius:8px;padding:9px}
+svg{display:block;width:100%;height:auto;margin:8px 0} footer{border-top:1px solid var(--line);padding:18px 0 28px;color:var(--muted);font-size:13px}
+@media(max-width:850px){.grid3{grid-template-columns:1fr} table{font-size:12px}}
+@media(max-width:700px){
+.records table,.records thead,.records tbody,.records th,.records td,.records tr{display:block;width:100%}
+.records caption{display:block;width:auto;text-align:left}
+.records thead{display:none}
+.records tr{border-bottom:1px solid var(--line);padding:10px 0}
+.records td{border:0;padding:4px 0}
+.records td.id{font-weight:800}
+.records td.id::before{content:"ID "; color:var(--muted); font-weight:650}
+.records td.hashcell::before{content:"SHA-256 verification hash"; display:block; color:var(--muted); font-size:12px; margin-bottom:4px}
+.records .hash{word-break:break-all}
+p, .small, .lead{overflow-wrap:anywhere}
+}
+""".strip()
+
+
+PAGE_JS = r"""
+"use strict";
+const $ = id => document.getElementById(id);
+function show(target, good, title, detail) {
+  target.className = "receipt " + (good ? "good" : "bad");
+  target.replaceChildren(Object.assign(document.createElement("strong"), {textContent: title}), Object.assign(document.createElement("p"), {textContent: detail}));
+}
+function b64ToBytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+function b64urlToBytes(s) {
+  const pad = "=".repeat((4 - (s.length % 4)) % 4);
+  return b64ToBytes((s + pad).replace(/-/g, "+").replace(/_/g, "/"));
+}
+function pemToSpki(pem) {
+  const b64 = pem.replace(/-----BEGIN PUBLIC KEY-----/, "").replace(/-----END PUBLIC KEY-----/, "").replace(/\s+/g, "");
+  return b64ToBytes(b64);
+}
+async function sha256Hex(bytes) {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+function skipWs(state) {
+  while (state.i < state.s.length && " \t\r\n".includes(state.s[state.i])) state.i++;
+}
+function parseString(state) {
+  if (state.s[state.i] !== '"') throw new Error("Expected string");
+  state.i++;
+  let out = "";
+  while (state.i < state.s.length) {
+    const c = state.s[state.i++];
+    if (c === '"') return out;
+    if (c !== "\\") { out += c; continue; }
+    const e = state.s[state.i++];
+    const map = {n:"\n", t:"\t", r:"\r", '"':'"', "\\":"\\", "/":"/", b:"\b", f:"\f"};
+    if (e === "u") {
+      out += String.fromCharCode(parseInt(state.s.slice(state.i, state.i + 4), 16));
+      state.i += 4;
+    } else if (e in map) out += map[e];
+    else throw new Error("Bad escape");
+  }
+  throw new Error("Unterminated string");
+}
+function parseNumberLexeme(state) {
+  const start = state.i;
+  if (state.s[state.i] === "-") state.i++;
+  while (state.i < state.s.length && state.s[state.i] >= "0" && state.s[state.i] <= "9") state.i++;
+  if (state.s[state.i] === ".") {
+    state.i++;
+    while (state.i < state.s.length && state.s[state.i] >= "0" && state.s[state.i] <= "9") state.i++;
+  }
+  if (state.s[state.i] === "e" || state.s[state.i] === "E") {
+    state.i++;
+    if (state.s[state.i] === "+" || state.s[state.i] === "-") state.i++;
+    while (state.i < state.s.length && state.s[state.i] >= "0" && state.s[state.i] <= "9") state.i++;
+  }
+  return {num: state.s.slice(start, state.i)};
+}
+function parseValue(state) {
+  skipWs(state);
+  const c = state.s[state.i];
+  if (c === "{") {
+    state.i++;
+    const obj = {};
+    skipWs(state);
+    if (state.s[state.i] === "}") { state.i++; return obj; }
+    while (true) {
+      skipWs(state);
+      const key = parseString(state);
+      skipWs(state);
+      if (state.s[state.i++] !== ":") throw new Error("Expected colon");
+      obj[key] = parseValue(state);
+      skipWs(state);
+      const sep = state.s[state.i++];
+      if (sep === "}") return obj;
+      if (sep !== ",") throw new Error("Expected comma");
+    }
+  }
+  if (c === "[") {
+    state.i++;
+    const arr = [];
+    skipWs(state);
+    if (state.s[state.i] === "]") { state.i++; return arr; }
+    while (true) {
+      arr.push(parseValue(state));
+      skipWs(state);
+      const sep = state.s[state.i++];
+      if (sep === "]") return arr;
+      if (sep !== ",") throw new Error("Expected comma");
+    }
+  }
+  if (c === '"') return parseString(state);
+  if (c === "-" || (c >= "0" && c <= "9")) return parseNumberLexeme(state);
+  if (state.s.startsWith("true", state.i)) { state.i += 4; return true; }
+  if (state.s.startsWith("false", state.i)) { state.i += 5; return false; }
+  if (state.s.startsWith("null", state.i)) { state.i += 4; return null; }
+  throw new Error("Invalid JSON");
+}
+function parseJsonTree(text) {
+  const state = {s: text, i: 0};
+  const value = parseValue(state);
+  skipWs(state);
+  if (state.i !== state.s.length) throw new Error("Trailing JSON content");
+  return value;
+}
+function escapeAscii(str) {
+  let out = '"';
+  for (const ch of str) {
+    const code = ch.codePointAt(0);
+    if (ch === '"') out += '\\"';
+    else if (ch === "\\") out += "\\\\";
+    else if (ch === "\b") out += "\\b";
+    else if (ch === "\f") out += "\\f";
+    else if (ch === "\n") out += "\\n";
+    else if (ch === "\r") out += "\\r";
+    else if (ch === "\t") out += "\\t";
+    else if (code < 0x20 || code > 0x7e) {
+      if (code > 0xffff) {
+        const cp = code - 0x10000;
+        const hi = 0xd800 + (cp >> 10);
+        const lo = 0xdc00 + (cp & 0x3ff);
+        out += "\\u" + hi.toString(16).padStart(4, "0") + "\\u" + lo.toString(16).padStart(4, "0");
+      } else out += "\\u" + code.toString(16).padStart(4, "0");
+    } else out += ch;
+  }
+  return out + '"';
+}
+function canonicalJson(value) {
+  if (value === null) return "null";
+  if (value === true) return "true";
+  if (value === false) return "false";
+  if (typeof value === "string") return escapeAscii(value);
+  if (value && typeof value === "object" && Object.prototype.hasOwnProperty.call(value, "num")) return value.num;
+  if (Array.isArray(value)) return "[" + value.map(canonicalJson).join(",") + "]";
+  if (value && typeof value === "object") {
+    const keys = Object.keys(value).sort();
+    return "{" + keys.map(k => escapeAscii(k) + ":" + canonicalJson(value[k])).join(",") + "}";
+  }
+  throw new Error("Unsupported JSON value");
+}
+function treeToPlain(value) {
+  if (value && typeof value === "object" && Object.prototype.hasOwnProperty.call(value, "num") && Object.keys(value).length === 1) return Number(value.num);
+  if (Array.isArray(value)) return value.map(treeToPlain);
+  if (value && typeof value === "object") {
+    const out = {};
+    for (const key of Object.keys(value)) out[key] = treeToPlain(value[key]);
+    return out;
+  }
+  return value;
+}
+async function verifyBundleText(text) {
+  if (!crypto.subtle) throw new Error("This browser cannot run the in-page seal check.");
+  const tree = parseJsonTree(text);
+  const bundle = treeToPlain(tree);
+  const keyResponse = await fetch("./public-key.txt", {cache: "no-store"});
+  if (!keyResponse.ok) throw new Error("Could not load the public key.");
+  const key = await crypto.subtle.importKey("spki", pemToSpki(await keyResponse.text()), {name: "Ed25519"}, false, ["verify"]);
+  const encoder = new TextEncoder();
+  const signatureOk = await crypto.subtle.verify({name: "Ed25519"}, key, b64urlToBytes(bundle.signature), encoder.encode(canonicalJson(tree.manifest)));
+  if (!signatureOk) return {status: "SIGNATURE INVALID", caption: "The digital seal does not match the public key."};
+  const snapshotHex = await sha256Hex(encoder.encode(canonicalJson(tree.snapshot)));
+  const expected = bundle.manifest.sha256["snapshot.json"];
+  if (snapshotHex !== expected) return {status: "SNAPSHOT DIGEST MISMATCH", caption: "The seal is valid, but the snapshot file contents were changed."};
+  return {status: "SIGNATURE VALID", caption: "The digital seal and snapshot digest both match the published key."};
+}
+function flipChar(text, index) {
+  const before = text[index];
+  const after = before === "0" ? "1" : (before === "a" ? "b" : "0");
+  return text.slice(0, index) + after + text.slice(index + 1);
+}
+function tamperSnapshot(text) {
+  const match = /"verification_hash"\s*:\s*"([0-9a-f])/.exec(text);
+  if (!match) throw new Error("Could not create the snapshot test copy.");
+  return flipChar(text, match.index + match[0].length - 1);
+}
+function tamperManifest(text) {
+  const match = /"snapshot\.json"\s*:\s*"([0-9a-f])/.exec(text);
+  if (!match) throw new Error("Could not create the manifest test copy.");
+  return flipChar(text, match.index + match[0].length - 1);
+}
+async function runVerify(mode) {
+  $("authentic").disabled = true;
+  $("tamper-snapshot").disabled = true;
+  $("tamper-manifest").disabled = true;
+  try {
+    const response = await fetch("./data/math_bundle.json", {cache: "no-store"});
+    if (!response.ok) throw new Error("Could not load the data.");
+    let body = await response.text();
+    if (mode === "snapshot") body = tamperSnapshot(body);
+    if (mode === "manifest") body = tamperManifest(body);
+    const out = await verifyBundleText(body);
+    show($("verify-result"), out.status === "SIGNATURE VALID", out.status, out.caption);
+  } catch (err) {
+    show($("verify-result"), false, "CHECK UNAVAILABLE", err.message);
+  } finally {
+    $("authentic").disabled = false;
+    $("tamper-snapshot").disabled = false;
+    $("tamper-manifest").disabled = false;
+  }
+}
+$("authentic").addEventListener("click", () => runVerify("authentic"));
+$("tamper-snapshot").addEventListener("click", () => runVerify("snapshot"));
+$("tamper-manifest").addEventListener("click", () => runVerify("manifest"));
+
+function mathFieldOk(value) {
+  if (!value || value.length > 160) return false;
+  const lower = value.toLowerCase();
+  if (value.includes("..") || value.includes("//") || value.includes("://") || value.includes("\\") || value.includes("<") || value.includes(">") || value.includes("\n") || value.includes("\r")) return false;
+  if (lower.includes("%2e") || lower.includes("%2f")) return false;
+  return true;
+}
+function testRefOk(value) {
+  if (!/^[A-Za-z0-9._\/-]{1,120}$/.test(value)) return false;
+  if (value.includes("..") || value.includes("//") || value.includes("://") || value.includes("%") || value.includes(":")) return false;
+  return true;
+}
+function currentPayload() {
+  const payload = {version: $("version").value.trim()};
+  if ($("entry_id").value) payload.entry_id = $("entry_id").value;
+  payload.input = $("input").value;
+  payload.expected = $("expected").value;
+  payload.observed = $("observed").value;
+  payload.test_ref = $("test_ref").value.trim();
+  return payload;
+}
+function validatePayload(payload) {
+  if (!/^[A-Za-z0-9._-]{1,32}$/.test(payload.version)) return "version must use 1 to 32 letters, digits, dots, underscores, or hyphens.";
+  if (payload.entry_id && !["11","12","13","14"].includes(payload.entry_id)) return "entry_id must be 11, 12, 13, or 14.";
+  if (!mathFieldOk(payload.input)) return "input is required, at most 160 characters, and cannot include blocked sequences.";
+  if (!mathFieldOk(payload.expected)) return "expected is required, at most 160 characters, and cannot include blocked sequences.";
+  if (!mathFieldOk(payload.observed)) return "observed is required, at most 160 characters, and cannot include blocked sequences.";
+  if (!testRefOk(payload.test_ref)) return "test_ref must be a safe relative reference without .., //, ://, %, or :.";
+  return "";
+}
+function refreshPreview() {
+  const payload = currentPayload();
+  $("json-preview").value = JSON.stringify(payload, null, 2);
+  const error = validatePayload(payload);
+  $("copy-json").disabled = Boolean(error);
+  $("builder-status").textContent = error || "Payload matches the static intake schema.";
+}
+["version","entry_id","input","expected","observed","test_ref"].forEach(id => {
+  $(id).addEventListener("input", refreshPreview);
+  $(id).addEventListener("change", refreshPreview);
+});
+$("copy-json").addEventListener("click", async () => {
+  const payload = currentPayload();
+  const error = validatePayload(payload);
+  if (error) {
+    $("builder-status").textContent = error;
+    return;
+  }
+  const text = JSON.stringify(payload, null, 2);
+  try {
+    if (navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(text);
+    else {
+      $("json-preview").select();
+      document.execCommand("copy");
+    }
+    $("copy-json").textContent = "Copied!";
+    setTimeout(() => { $("copy-json").textContent = "Copy JSON Payload"; }, 2000);
+  } catch (err) {
+    $("builder-status").textContent = "Copy is unavailable in this browser.";
+  }
+});
+refreshPreview();
+""".strip()
+
+
+def build_index(bundle: dict, public_key: str) -> str:
+    rows = records_by_id(bundle)
+    key_block = esc(public_key.strip())
+    html_text = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Verified Gaming &amp; Balance Math Beta</title>
+<style>
+{CSS}
+</style>
+</head>
+<body>
+<header><div class="wrap bar">
+<a href="./">Verified Gaming &amp; Balance Math Beta</a>
+<nav aria-label="Site files">
+<a href="./data/math_bundle.json">./data/math_bundle.json</a>
+<a href="./public-key.txt">./public-key.txt</a>
+<a href="./llms.txt">./llms.txt</a>
+<a href="./openapi.json">./openapi.json</a>
+<a href="./schemas/intake_schema.json">./schemas/intake_schema.json</a>
+</nav>
+</div></header>
+<main class="wrap">
+<div class="hero">
+<h1>Game math you can check.</h1>
+<p class="lead">See how game upgrades, cooldowns, and ability timing work. Explore tested calculations and verify that the published results haven't been changed.</p>
+</div>
+<section id="records" aria-labelledby="records-title">
+<h2 id="records-title">Signed verified records</h2>
+<p class="sub">These four records, formulas, worked examples, and hashes are copied from the signed math bundle. Charts and the live-game summary below are static reference context.</p>
+<div class="panel tablewrap records">
+<table>
+<caption class="small">Verified records 11-14 from data/math_bundle.json</caption>
+<thead><tr><th class="id">ID</th><th>Title, equation, example, bounds, and tip</th><th>SHA-256 verification hash</th></tr></thead>
+<tbody>
+{record_rows_html(rows)}
+</tbody>
+</table>
+</div>
+</section>
+<section id="verify" class="panel" aria-labelledby="verify-title">
+<h2 id="verify-title">Check the digital seal</h2>
+<p class="sub">The published bundle is signed. These buttons check a browser copy. Unsigned page text is not treated as signed data. Public key:</p>
+<pre>{key_block}</pre>
+<div class="actions">
+<button type="button" id="authentic" class="primary">Verify authentic bundle</button>
+<button type="button" id="tamper-snapshot" class="danger">Tamper 1 snapshot byte</button>
+<button type="button" id="tamper-manifest" class="danger">Tamper 1 manifest byte</button>
+</div>
+<div id="verify-result" class="receipt" role="status" aria-live="polite">Choose a check to test the signed bundle.</div>
+</section>
+<section aria-labelledby="charts-title">
+<h2 id="charts-title">Player questions</h2>
+<p class="sub">Static charts drawn from the signed formulas. They help explain the records and are not a second signature.</p>
+<div class="grid3">{charts_html(rows)}</div>
+</section>
+<section id="mechanics" class="panel" aria-labelledby="mechanics-title">
+<h2 id="mechanics-title">ASR LIVE 0.8.30 summary</h2>
+<p class="sub">Static reference context outside the signed math bundle. Azeroth Survivors Reborn live values checked Dec 29, 2026 ET.</p>
+<table>
+<thead><tr><th>Stat</th><th>Limit</th></tr></thead>
+<tbody>
+<tr><td>Cooldown reduction</td><td>80% max</td></tr>
+<tr><td>Critical strike chance</td><td>100% max</td></tr>
+<tr><td>Damage reduction</td><td>60% max</td></tr>
+<tr><td>Haste</td><td>60% max</td></tr>
+<tr><td>Echo</td><td>100% max</td></tr>
+<tr><td>Multi-Strike</td><td>300% max</td></tr>
+</tbody>
+</table>
+<p>Multi-Strike extra hit k = max(15%, 75% × 0.70^(k − 1)). This live summary is not covered by the math-bundle signature.</p>
+</section>
+<section id="suggest" class="panel amber" aria-labelledby="suggest-title">
+<h2 id="suggest-title">Copy-Paste JSON Builder (Static Beta)</h2>
+<p>Build a quarantined suggestion payload that matches <a href="./schemas/intake_schema.json">./schemas/intake_schema.json</a>.</p>
+<p class="small">GitHub Pages is read-only static hosting, so there is no live POST endpoint yet. Copy the JSON and paste it into a new issue at https://github.com/BunsInTheSky/gaming-balance-math-beta/issues for quarantined review.</p>
+<label for="version">Bundle or game version <span class="key">version</span></label>
+<input id="version" maxlength="32" value="2.0.0">
+<label for="entry_id">Verified record ID, optional <span class="key">entry_id</span></label>
+<select id="entry_id">
+<option value="">None</option>
+<option value="11">11</option>
+<option value="12">12</option>
+<option value="13">13</option>
+<option value="14">14</option>
+</select>
+<label for="input">What you tried <span class="key">input</span></label>
+<input id="input" maxlength="160" value="1/3">
+<label for="expected">What you expected <span class="key">expected</span></label>
+<input id="expected" maxlength="160" value="25%">
+<label for="observed">What you observed <span class="key">observed</span></label>
+<input id="observed" maxlength="160" value="1:2">
+<label for="test_ref">Test or note reference <span class="key">test_ref</span></label>
+<input id="test_ref" maxlength="120" value="q8_unit_aura_trigger_cd.py">
+<label for="json-preview">Live JSON preview</label>
+<textarea id="json-preview" rows="10" readonly></textarea>
+<div class="actions"><button type="button" id="copy-json" class="primary">Copy JSON Payload</button></div>
+<p id="builder-status" class="small" role="status">Fill the fields to preview JSON.</p>
+</section>
+</main>
+<footer><div class="wrap">Verified Gaming &amp; Balance Math Beta. VERIFIED means checked under the recorded conditions.</div></footer>
+<script>
+{PAGE_JS}
+</script>
+</body>
+</html>
+"""
+    encoded = html_text.encode("utf-8")
+    head = encoded[:HEAD_BUDGET]
+    missing = [record_id for record_id in RECORD_IDS if record_id.encode("ascii") not in head]
+    if missing:
+        raise SystemExit(
+            "generated index.html does not place record IDs "
+            + ", ".join(missing)
+            + f" within the first {HEAD_BUDGET} bytes"
+        )
+    svg_at = encoded.find(b"<svg")
+    last_hash = rows[-1]["verification_hash"].encode("ascii")
+    hash_at = encoded.find(last_hash)
+    if svg_at != -1 and hash_at != -1 and hash_at > svg_at:
+        raise SystemExit("generated index.html places charts before the signed records table")
+    return html_text
+
+
+def build_llms(bundle: dict) -> str:
+    rows = records_by_id(bundle)
+    lines = [
+        "# Verified Gaming & Balance Math Beta",
+        "",
+        "> See how game upgrades, cooldowns, and ability timing work. Explore tested calculations and verify that the published results haven't been changed.",
+        "",
+        f"Canonical public base URL: {PAGES_BASE}/",
+        "",
+        "Version 2 seals the full PUBLIC_SAFE VERIFIED formulas, parameters, bounds, player tips, and worked examples for records 11-14.",
+        "",
+        "## Files",
+        "",
+        "- Human overview: ./",
+        "- Signed data: ./data/math_bundle.json",
+        "- Public key: ./public-key.txt",
+        "- Guide: ./llms.txt",
+        "- API description: ./openapi.json",
+        "- Intake schema: ./schemas/intake_schema.json",
+        "",
+        "GitHub Pages hosts these static files only. The preview POST api/suggest endpoint is not hosted here.",
+        "",
+        "## Verified records",
+        "",
+    ]
+    for row in rows:
+        lines.append(f"### ID {row['id']} — {row['title']}")
+        lines.append("")
+        lines.append(f"- Player question: {row['player_question']}")
+        lines.append(f"- Equation: {row['formula_expr']}")
+        lines.append(f"- Bounds: {row['bounds']}")
+        lines.append(f"- Player tip: {row['player_tip']}")
+        lines.append(f"- verification_hash: {row['verification_hash']}")
+        for example in row.get("worked_examples", []):
+            lines.append(f"- Worked example: {glance_example(example)}")
+        lines.append("")
+    lines.extend(
+        [
+            "## Verify the seal independently",
+            "",
+            "1. Download ./data/math_bundle.json and ./public-key.txt.",
+            "2. Decode signature using URL-safe base64, restoring any omitted padding.",
+            '3. Serialize manifest as UTF-8 JSON with sorted keys, compact separators, and ASCII escaping: json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8").',
+            "4. Verify the Ed25519 signature over those bytes using the public key. If this fails, report SIGNATURE INVALID: The digital seal does not match the public key.",
+            '5. Serialize snapshot the same way and compare its SHA-256 hex digest with manifest.sha256["snapshot.json"]. If the signature is valid but the digest differs, report SNAPSHOT DIGEST MISMATCH: The seal is valid, but the snapshot file contents were changed.',
+            "6. The same public key is pinned in README.md.",
+            "",
+            "## Charts and live summary",
+            "",
+            "- How much stronger does each upgrade make you? Geometric vs. damped sub-stage power scaling.",
+            "- How much faster can your abilities recharge? Stat allocation, haste cap & 2.0s cooldown floor.",
+            "- How often does your ability successfully activate? Units vs. auras & exact 1/3 trigger threshold; 34% under integer CDR rounding.",
+            "- The ASR LIVE 0.8.30 summary is static reference context outside the signed math bundle.",
+            "",
+            "## Suggestion box",
+            "",
+            "The human page has a Copy-Paste JSON Builder (Static Beta) whose fields match ./schemas/intake_schema.json:",
+            "",
+            "- version (required): ^[A-Za-z0-9._-]{1,32}$",
+            "- entry_id (optional): 11, 12, 13, or 14",
+            "- input, expected, observed (required, max 160): math punctuation %, :, and / are allowed here only",
+            "- test_ref (required): safe relative reference without .., //, ://, %, or :",
+            "",
+            "GitHub Pages is read-only static hosting, so there is no live POST endpoint yet. Copy the JSON and paste it into a repository issue for quarantined review.",
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def write_if_needed(path: Path, text: str, check: bool) -> bool:
+    encoded = text.encode("utf-8")
+    if check:
+        if not path.exists():
+            print(f"FAIL: {path.relative_to(ROOT)} is missing")
+            return False
+        current = path.read_bytes()
+        if current != encoded:
+            print(f"FAIL: {path.relative_to(ROOT)} differs from deterministic generator output")
+            return False
+        print(f"PASS: {path.relative_to(ROOT)} matches generator output")
+        return True
+    path.write_bytes(encoded)
+    print(f"wrote {path.relative_to(ROOT)} ({len(encoded)} bytes)")
+    return True
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true", help="Regenerate in memory and fail on any byte difference")
+    args = parser.parse_args()
+    bundle, public_key = load_inputs()
+    index_html = build_index(bundle, public_key)
+    llms_txt = build_llms(bundle)
+    ok = write_if_needed(INDEX_PATH, index_html, args.check)
+    ok = write_if_needed(LLMS_PATH, llms_txt, args.check) and ok
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the $0 Blind-AI Gate checks for the public static site."""
+"""Run the 5-check Blind-AI Gate for the public static site."""
 
 from __future__ import annotations
 
@@ -15,20 +15,31 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.serialization import load_pem_public_key
 
 ROOT = Path(__file__).resolve().parents[1]
-PAGES_BASE = "https://bunsinthesky.github.io/gaming-balance-math-beta/"
-PATH_SCAN_FILES = ("index.html", "llms.txt", "openapi.json")
-ROOT_PATHS = (
+PAGES_ORIGIN = "https://bunsinthesky.github.io/gaming-balance-math-beta"
+REQUIRED_OPENAPI_PATHS = (
     "/data/math_bundle.json",
     "/public-key.txt",
     "/llms.txt",
-    "/openapi.json",
+    "/schemas/intake_schema.json",
 )
+RECORD_IDS = ("11", "12", "13", "14")
+HEAD_BUDGET = 15000
 ATTR_PATTERNS = (
     'href="/',
     'src="/',
     "fetch('/",
     'fetch("/',
 )
+MATH_FIELDS = ("input", "expected", "observed")
+
+
+def canonical_bytes(value: object) -> bytes:
+    return json.dumps(
+        value,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    ).encode("utf-8")
 
 
 def repo_files() -> list[Path]:
@@ -51,99 +62,274 @@ def repo_files() -> list[Path]:
     return files
 
 
-def check_root_paths() -> bool:
-    ok = True
-    for name in PATH_SCAN_FILES:
-        text = (ROOT / name).read_text(encoding="utf-8")
-        for pattern in ATTR_PATTERNS:
-            if pattern in text:
-                print(f"FAIL: {name} contains leading-slash root path pattern {pattern}")
-                ok = False
-        stripped = text.replace(PAGES_BASE, "")
-        for root_path in ROOT_PATHS:
-            for match in re.finditer(re.escape(root_path), stripped):
-                start = match.start()
-                if start > 0 and stripped[start - 1] == ".":
-                    continue
-                print(f"FAIL: {name} contains unprefixed root path {root_path}")
-                ok = False
-                break
-    if ok:
-        print("PASS: no broken root-relative paths")
-    return ok
+def load_public_key():
+    return load_pem_public_key((ROOT / "public-key.txt").read_bytes())
 
 
-def check_static_records() -> bool:
-    bundle = json.loads((ROOT / "data" / "math_bundle.json").read_text(encoding="utf-8"))
-    rows = bundle["snapshot"]["tables"]["verifications"]
-    html = (ROOT / "index.html").read_text(encoding="utf-8")
-    llms = (ROOT / "llms.txt").read_text(encoding="utf-8")
-    ok = True
-    if not rows:
-        print("FAIL: data/math_bundle.json has no verification records")
-        return False
-    for row in rows:
-        record_id = str(row["id"])
-        token = re.compile(rf"(?<![0-9]){re.escape(record_id)}(?![0-9])")
-        if not token.search(html):
-            print(f"FAIL: record ID {record_id} is missing from raw index.html")
-            ok = False
-        if not token.search(llms):
-            print(f"FAIL: record ID {record_id} is missing from llms.txt")
-            ok = False
-        digest = row.get("verification_hash", "")
-        if digest and digest not in html:
-            print(f"FAIL: verification hash for record {record_id} is missing from raw index.html")
-            ok = False
-        if digest and digest not in llms:
-            print(f"FAIL: verification hash for record {record_id} is missing from llms.txt")
-            ok = False
-    if ok:
-        print("PASS: raw HTML and llms.txt list every verified record ID")
-    return ok
-
-
-def check_signature_and_readme_pin() -> bool:
-    bundle_bytes = (ROOT / "data" / "math_bundle.json").read_bytes()
-    key_bytes = (ROOT / "public-key.txt").read_bytes()
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    bundle = json.loads(bundle_bytes.decode("utf-8"))
-    public_key = load_pem_public_key(key_bytes)
-    signature = bundle["signature"]
+def decode_signature(signature: str) -> bytes:
     padding = "=" * ((4 - len(signature) % 4) % 4)
-    signature_bytes = base64.urlsafe_b64decode(signature + padding)
-    manifest = json.dumps(
-        bundle["manifest"],
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-    ).encode("utf-8")
-    snapshot = json.dumps(
-        bundle["snapshot"],
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-    ).encode("utf-8")
-    ok = True
+    return base64.urlsafe_b64decode(signature + padding)
+
+
+def verify_bundle_object(bundle: dict, public_key) -> str:
     try:
-        public_key.verify(signature_bytes, manifest)
-    except InvalidSignature:
-        print("FAIL: Ed25519 signature on data/math_bundle.json did not verify")
+        public_key.verify(decode_signature(bundle["signature"]), canonical_bytes(bundle["manifest"]))
+    except (InvalidSignature, KeyError, ValueError):
+        return "SIGNATURE INVALID"
+    snapshot_hash = hashlib.sha256(canonical_bytes(bundle["snapshot"])).hexdigest()
+    expected = bundle.get("manifest", {}).get("sha256", {}).get("snapshot.json")
+    if snapshot_hash != expected:
+        return "SNAPSHOT DIGEST MISMATCH"
+    return "SIGNATURE VALID"
+
+
+def flip_first_hex_after(text: str, marker: str) -> str:
+    match = re.search(marker, text)
+    if not match:
+        raise ValueError(f"could not find tamper marker {marker}")
+    index = match.end() - 1
+    before = text[index]
+    after = "1" if before == "0" else "0"
+    return text[:index] + after + text[index + 1 :]
+
+
+def check_1_generator() -> bool:
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "build_site.py"), "--check"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    sys.stdout.write(result.stdout)
+    sys.stderr.write(result.stderr)
+    if result.returncode != 0:
+        print("FAIL: check 1 generator --check reported a difference")
+        return False
+    print("PASS: check 1 generator --check")
+    return True
+
+
+def check_2_signature_and_tamper() -> bool:
+    bundle_text = (ROOT / "data" / "math_bundle.json").read_text(encoding="utf-8")
+    bundle = json.loads(bundle_text)
+    public_key = load_public_key()
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    key_text = (ROOT / "public-key.txt").read_text(encoding="utf-8").strip()
+    ok = True
+    status = verify_bundle_object(bundle, public_key)
+    if status != "SIGNATURE VALID":
+        print(f"FAIL: authentic bundle status is {status}")
         ok = False
-    snapshot_hash = hashlib.sha256(snapshot).hexdigest()
-    if snapshot_hash != bundle["manifest"]["sha256"]["snapshot.json"]:
-        print("FAIL: snapshot SHA-256 does not match the signed manifest")
-        ok = False
-    key_text = key_bytes.decode("utf-8").strip()
     if key_text not in readme:
         print("FAIL: README.md does not pin the exact public key from public-key.txt")
         ok = False
+    snapshot_tampered = json.loads(flip_first_hex_after(bundle_text, r'"verification_hash"\s*:\s*"[0-9a-f]'))
+    manifest_tampered = json.loads(flip_first_hex_after(bundle_text, r'"snapshot\.json"\s*:\s*"[0-9a-f]'))
+    snapshot_status = verify_bundle_object(snapshot_tampered, public_key)
+    manifest_status = verify_bundle_object(manifest_tampered, public_key)
+    if snapshot_status != "SNAPSHOT DIGEST MISMATCH":
+        print(f"FAIL: snapshot tamper status is {snapshot_status}")
+        ok = False
+    if manifest_status != "SIGNATURE INVALID":
+        print(f"FAIL: manifest tamper status is {manifest_status}")
+        ok = False
     if ok:
-        print("PASS: Ed25519 signature verified and README.md pins the public key")
+        print("PASS: check 2 signature, README pin, and 2-state tamper tests")
     return ok
 
 
-def check_hygiene() -> bool:
+def leading_slash_links(text: str) -> list[str]:
+    found = []
+    for pattern in ATTR_PATTERNS:
+        if pattern in text:
+            found.append(pattern)
+    stripped = text.replace(PAGES_ORIGIN + "/", "").replace(PAGES_ORIGIN, "")
+    for match in re.finditer(r'(?<![A-Za-z0-9._-])/(?:data/math_bundle\.json|public-key\.txt|llms\.txt|openapi\.json|schemas/intake_schema\.json|api/)', stripped):
+        found.append(match.group(0))
+    return found
+
+
+def check_3_head_records_and_links() -> bool:
+    html = (ROOT / "index.html").read_bytes()
+    llms = (ROOT / "llms.txt").read_text(encoding="utf-8")
+    html_text = html.decode("utf-8")
+    head = html[:HEAD_BUDGET]
+    ok = True
+    bundle = json.loads((ROOT / "data" / "math_bundle.json").read_text(encoding="utf-8"))
+    rows = {str(row["id"]): row for row in bundle["snapshot"]["tables"]["verifications"]}
+    for record_id in RECORD_IDS:
+        token = record_id.encode("ascii")
+        if token not in head:
+            print(f"FAIL: record ID {record_id} is missing from the first {HEAD_BUDGET} bytes of index.html")
+            ok = False
+        digest = rows[record_id]["verification_hash"].encode("ascii")
+        if digest not in head:
+            print(f"FAIL: verification hash for record {record_id} is missing from the first {HEAD_BUDGET} bytes of index.html")
+            ok = False
+        if record_id not in llms:
+            print(f"FAIL: record ID {record_id} is missing from llms.txt")
+            ok = False
+    svg_at = html.find(b"<svg")
+    last_hash = rows["14"]["verification_hash"].encode("ascii")
+    if svg_at != -1 and html.find(last_hash) > svg_at:
+        print("FAIL: signed records table is not above the inline SVG charts")
+        ok = False
+    for name, text in (("index.html", html_text), ("llms.txt", llms)):
+        broken = leading_slash_links(text)
+        if broken:
+            print(f"FAIL: {name} contains leading-slash internal links: {broken}")
+            ok = False
+    required_rel = (
+        "./data/math_bundle.json",
+        "./public-key.txt",
+        "./llms.txt",
+        "./openapi.json",
+        "./schemas/intake_schema.json",
+    )
+    for link in required_rel:
+        if link not in html_text:
+            print(f"FAIL: index.html is missing relative link {link}")
+            ok = False
+    if ok:
+        print("PASS: check 3 first-15KB records and relative links")
+    return ok
+
+
+def check_4_openapi() -> bool:
+    path = ROOT / "openapi.json"
+    try:
+        spec = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        print(f"FAIL: openapi.json is not valid JSON: {exc}")
+        return False
+    ok = True
+    version = str(spec.get("openapi", ""))
+    if not version.startswith("3.1"):
+        print(f"FAIL: openapi.json version is {version!r}, expected 3.1")
+        ok = False
+    servers = spec.get("servers") or []
+    if not servers or servers[0].get("url") != PAGES_ORIGIN:
+        print("FAIL: openapi.json servers[0].url is not the canonical Pages origin")
+        ok = False
+    paths = spec.get("paths") or {}
+    if not paths:
+        print("FAIL: openapi.json has no paths")
+        ok = False
+    for key in paths:
+        if not str(key).startswith("/"):
+            print(f"FAIL: openapi.json path key {key!r} does not start with /")
+            ok = False
+    for required in REQUIRED_OPENAPI_PATHS:
+        if required not in paths:
+            print(f"FAIL: openapi.json is missing path {required}")
+            ok = False
+    suggest = paths.get("/api/suggest", {}).get("post", {})
+    tags = suggest.get("tags") or []
+    description = str(suggest.get("description", "")).lower()
+    if "preview" not in tags or "not hosted" not in description:
+        print("FAIL: POST /api/suggest is not tagged preview and marked as not hosted on static Pages")
+        ok = False
+    if ok:
+        print("PASS: check 4 OpenAPI 3.1 leading-slash path keys")
+    return ok
+
+
+def schema_errors(instance: dict, schema: dict) -> list[str]:
+    errors = []
+    if schema.get("type") == "object":
+        if not isinstance(instance, dict):
+            return ["payload must be an object"]
+        required = schema.get("required") or []
+        for key in required:
+            if key not in instance:
+                errors.append(f"missing {key}")
+        properties = schema.get("properties") or {}
+        if schema.get("additionalProperties") is False:
+            for key in instance:
+                if key not in properties:
+                    errors.append(f"extra key {key}")
+        for key, value in instance.items():
+            if key in properties:
+                errors.extend(property_errors(key, value, properties[key], schema))
+    return errors
+
+
+def property_errors(name: str, value: object, prop: dict, root: dict) -> list[str]:
+    if "$ref" in prop:
+        ref = prop["$ref"]
+        if ref.startswith("#/$defs/"):
+            prop = root["$defs"][ref.split("/")[-1]]
+    errors = []
+    if prop.get("type") == "string" and not isinstance(value, str):
+        return [f"{name} must be a string"]
+    if not isinstance(value, str):
+        return errors
+    if "minLength" in prop and len(value) < prop["minLength"]:
+        errors.append(f"{name} is too short")
+    if "maxLength" in prop and len(value) > prop["maxLength"]:
+        errors.append(f"{name} is too long")
+    if "enum" in prop and value not in prop["enum"]:
+        errors.append(f"{name} is not an allowed value")
+    if "pattern" in prop and re.search(prop["pattern"], value) is None:
+        errors.append(f"{name} failed pattern")
+    blocked = prop.get("not", {}).get("anyOf") or []
+    for clause in blocked:
+        pattern = clause.get("pattern")
+        if pattern and re.search(pattern, value) is not None:
+            errors.append(f"{name} matched blocked pattern {pattern}")
+    return errors
+
+
+def valid_payload(**overrides) -> dict:
+    payload = {
+        "version": "2.0.0",
+        "entry_id": "12",
+        "input": "budget=200",
+        "expected": "1/3",
+        "observed": "25%",
+        "test_ref": "q8_unit_aura_trigger_cd.py",
+    }
+    payload.update(overrides)
+    return payload
+
+
+def check_5_schema_and_hygiene() -> bool:
+    schema = json.loads((ROOT / "schemas" / "intake_schema.json").read_text(encoding="utf-8"))
+    ok = True
+    if schema.get("$schema") != "https://json-schema.org/draft/2020-12/schema":
+        print("FAIL: intake schema is not draft 2020-12")
+        ok = False
+    if schema.get("additionalProperties") is not False:
+        print("FAIL: intake schema must set additionalProperties false")
+        ok = False
+    required = schema.get("required") or []
+    for field in ("version", "input", "expected", "observed", "test_ref"):
+        if field not in required:
+            print(f"FAIL: intake schema is missing required field {field}")
+            ok = False
+    positives = [
+        valid_payload(input="1/3"),
+        valid_payload(expected="25%"),
+        valid_payload(observed="1:2"),
+    ]
+    negatives = [
+        valid_payload(input="../secret"),
+        valid_payload(expected="https://example.test"),
+        valid_payload(observed="%2f"),
+        valid_payload(input="<script>"),
+        valid_payload(input="x" * 161),
+        {**valid_payload(), "extra": "nope"},
+    ]
+    for payload in positives:
+        errors = schema_errors(payload, schema)
+        if errors:
+            print(f"FAIL: positive fixture rejected: {payload} {errors}")
+            ok = False
+    for payload in negatives:
+        errors = schema_errors(payload, schema)
+        if not errors:
+            print(f"FAIL: negative fixture accepted: {payload}")
+            ok = False
     private_markers = (
         "-----BEGIN " + "PRIVATE KEY-----",
         "-----BEGIN " + "RSA PRIVATE KEY-----",
@@ -153,9 +339,10 @@ def check_hygiene() -> bool:
     )
     local_markers = (
         "C:" + "\\" + "Users" + "\\",
+        "/" + "home" + "/",
+        "/" + "Users" + "/",
         "/" + "workspace" + "/",
     )
-    ok = True
     for path in repo_files():
         relative = path.relative_to(ROOT).as_posix()
         if path.suffix.lower() == ".bak" or path.name.lower().endswith(".bak"):
@@ -175,20 +362,21 @@ def check_hygiene() -> bool:
                 print(f"FAIL: local OS path found in {relative}")
                 ok = False
     if ok:
-        print("PASS: zero-leak hygiene scan")
+        print("PASS: check 5 intake schema fixtures and PUBLIC_SAFE hygiene")
     return ok
 
 
 def main() -> int:
     checks = (
-        check_root_paths,
-        check_static_records,
-        check_signature_and_readme_pin,
-        check_hygiene,
+        check_1_generator,
+        check_2_signature_and_tamper,
+        check_3_head_records_and_links,
+        check_4_openapi,
+        check_5_schema_and_hygiene,
     )
     results = [check() for check in checks]
     if all(results):
-        print("All Blind-AI Gate checks passed.")
+        print("All 5 Blind-AI Gate checks passed.")
         return 0
     print("Blind-AI Gate failed.")
     return 1
