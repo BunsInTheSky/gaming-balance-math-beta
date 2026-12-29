@@ -48,7 +48,7 @@ GitHub Pages hosts these static GET files only. Every path in openapi.json maps 
 ### ID 13 — Card grid packing and GIF animation tick timing
 
 - Player question: How do card grids fit cleanly without animation drift?
-- Headline: 12 cards (6x2), 298.67 × 448 px, 77.43% canvas; zero-drift 24 FPS [4, 4, 4, 4, 4, 5] hundredths of a second / centiseconds.
+- Headline: 12 cards (6x2), 298.67 × 448 px, 77.43% canvas; zero-drift 24 FPS [4, 4, 4, 4, 4, 5] hundredths of a second / centiseconds. Spreadsheet B7 (aspect_r) = 2/3 (width/height, not 1.5). Sanity check: preset 12 cards on 1920x1080 -> 77.43%.
 - Equation: rows = ceil(N / cols); card_h = min(cell_h, 1.5 * cell_w); card_w = (2/3) * card_h; GIF centisecond tick d = round(100 / fps); zero-drift Bresenham schedule distributes exact p/q centiseconds across q frames
 - Bounds: Tested N in {4, 7, 11, 12, 30} on 1920x1080 and 1200x1600 canvases; GIF frame delays quantized to integer 10ms centiseconds.
 - Player tip: 24 FPS cannot divide 100 centiseconds evenly (4cs = 25 FPS), so alternate [4, 4, 4, 4, 4, 5] centisecond ticks over 6 frames for exact 0 ms loop drift.
@@ -116,5 +116,6 @@ Live quarantined intake: POST https://gaming-balance-math-beta-intake.gaming-bal
 Public intake config: [intake_config.json](https://bunsinthesky.github.io/gaming-balance-math-beta/intake_config.json).
 A valid submission returns HTTP 201 with status QUARANTINED and a receipt_id. Invalid or empty payloads return HTTP 422. The Worker rate-limits to 10 submissions per hour per IP and returns HTTP 429 when that limit is reached.
 Accepted suggestions are quarantined and unverified pending review. They are never auto-merged into Verified formulas.
+Do not include personal information (no names, emails, or private details).
 GitHub Pages remains read-only static hosting. The live POST endpoint is the separate intake Worker above. Copying the JSON into a repository issue is still available as a fallback for quarantined review.
 Browser callers from https://bunsinthesky.github.io are allowed by CORS. AI callers can POST the same JSON schema without a browser Origin header.
