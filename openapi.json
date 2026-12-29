@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Verified Gaming & Balance Math Beta",
-    "version": "2.0.0-beta",
-    "description": "Read-only signed gaming and balance math for GitHub Pages. Future write endpoints are preview-only and are not hosted on this static site."
+    "version": "3.0.0-beta",
+    "description": "Read-only signed gaming and balance math for GitHub Pages. Every path is a static GET file hosted on this site."
   },
   "servers": [
     {
@@ -12,6 +12,24 @@
     }
   ],
   "paths": {
+    "/index.html": {
+      "get": {
+        "operationId": "getIndexHtml",
+        "summary": "Get the player overview page",
+        "responses": {
+          "200": {
+            "description": "Static HTML overview",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/data/math_bundle.json": {
       "get": {
         "operationId": "getMathBundle",
@@ -66,6 +84,24 @@
         }
       }
     },
+    "/openapi.json": {
+      "get": {
+        "operationId": "getOpenApi",
+        "summary": "Get this OpenAPI description",
+        "responses": {
+          "200": {
+            "description": "OpenAPI 3.1 document",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/schemas/intake_schema.json": {
       "get": {
         "operationId": "getIntakeSchema",
@@ -84,40 +120,20 @@
         }
       }
     },
-    "/api/suggest": {
-      "post": {
-        "operationId": "submitSuggestionPreview",
-        "summary": "Preview-only quarantined suggestion intake",
-        "description": "Tagged preview. This POST endpoint is not hosted on static GitHub Pages. The public site only builds a copy-paste JSON payload for later quarantined review.",
-        "tags": [
-          "preview"
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Intake"
-              }
-            }
-          }
-        },
+    "/README.md": {
+      "get": {
+        "operationId": "getReadme",
+        "summary": "Get the repository README",
         "responses": {
-          "201": {
-            "description": "Preview receipt if a future review server accepts the payload.",
+          "200": {
+            "description": "Markdown README with the pinned public key and verification notes",
             "content": {
-              "application/json": {
+              "text/markdown": {
                 "schema": {
-                  "$ref": "#/components/schemas/Receipt"
+                  "type": "string"
                 }
               }
             }
-          },
-          "400": {
-            "description": "Malformed request or oversized body."
-          },
-          "422": {
-            "description": "Invalid or disallowed fields."
           }
         }
       }
@@ -131,47 +147,25 @@
         "required": [
           "snapshot",
           "manifest",
-          "signature",
-          "signature_encoding"
+          "signature"
         ],
         "properties": {
           "snapshot": {
-            "type": "object"
+            "type": "object",
+            "description": "Embedded snapshot object. manifest.sha256[\"snapshot.json\"] hashes the canonicalized snapshot object, not a separate file."
           },
           "manifest": {
             "type": "object",
-            "description": "Ed25519 signs the canonical UTF-8 JSON of this object: sorted keys, compact separators, ASCII escaping."
+            "description": "Ed25519 signs only this canonicalized manifest sub-object: sorted keys, compact separators, ASCII escaping."
           },
           "signature": {
             "type": "string",
-            "description": "Unpadded base64url Ed25519 signature."
-          },
-          "signature_encoding": {
-            "const": "base64url; Ed25519 over canonical UTF-8 manifest.json"
+            "description": "Unpadded base64url Ed25519 signature over the canonicalized manifest."
           }
         }
       },
       "Intake": {
         "$ref": "./schemas/intake_schema.json"
-      },
-      "Receipt": {
-        "type": "object",
-        "required": [
-          "receipt_id",
-          "status",
-          "message"
-        ],
-        "properties": {
-          "receipt_id": {
-            "type": "string"
-          },
-          "status": {
-            "const": "QUARANTINED"
-          },
-          "message": {
-            "type": "string"
-          }
-        }
       }
     }
   }
