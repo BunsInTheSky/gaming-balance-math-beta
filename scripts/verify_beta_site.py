@@ -26,7 +26,9 @@ REQUIRED_OPENAPI_PATHS = (
 )
 RECORD_IDS = ("11", "12", "13", "14")
 HEAD_BUDGET = 15000
-HEADLINE_NUMBERS = ("367.69", "1,508", "77.43%", "24,300")
+HEADLINE_NUMBERS = ("367.69", "1,508", "77.43%", "24,300", "9,318.09")
+BUNDLE_SHA256 = "42ad91b84fc212c54c666f2b7479cc5e6fa9483799a68a9cc096825eea19f475"
+BUNDLE_BYTES = 14668
 STALE_COPY = "planned for a later release"
 OPENAPI_METHODS = ("get", "put", "post", "delete", "options", "head", "patch", "trace")
 ATTR_PATTERNS = (
@@ -115,15 +117,24 @@ def check_1_generator() -> bool:
 
 
 def check_2_signature_and_tamper() -> bool:
-    bundle_text = (ROOT / "data" / "math_bundle.json").read_text(encoding="utf-8")
+    bundle_path = ROOT / "data" / "math_bundle.json"
+    bundle_bytes = bundle_path.read_bytes()
+    bundle_text = bundle_bytes.decode("utf-8")
     bundle = json.loads(bundle_text)
     public_key = load_public_key()
+    raw_digest = hashlib.sha256(bundle_bytes).hexdigest()
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     key_text = (ROOT / "public-key.txt").read_text(encoding="utf-8").strip()
     ok = True
     status = verify_bundle_object(bundle, public_key)
     if status != "SIGNATURE VALID":
         print(f"FAIL: authentic bundle status is {status}")
+        ok = False
+    if len(bundle_bytes) != BUNDLE_BYTES or raw_digest != BUNDLE_SHA256:
+        print(f"FAIL: raw math_bundle.json is {len(bundle_bytes)} bytes sha256 {raw_digest}")
+        ok = False
+    if bundle.get("snapshot", {}).get("bundle_version") != 4 or bundle.get("manifest", {}).get("bundle_version") != 4:
+        print("FAIL: signed bundle_version is not 4")
         ok = False
     if key_text not in readme:
         print("FAIL: README.md does not pin the exact public key from public-key.txt")
@@ -306,7 +317,7 @@ def property_errors(name: str, value: object, prop: dict, root: dict) -> list[st
 
 def valid_payload(**overrides) -> dict:
     payload = {
-        "version": "3.0.0",
+        "version": "4.0.0",
         "entry_id": "12",
         "input": "budget=200",
         "expected": "1/3",
@@ -522,6 +533,158 @@ def check_10_calculator_security_and_parity() -> bool:
     return ok
 
 
+def split_top_level(text: str) -> list[str]:
+    parts = []
+    current = []
+    depth = 0
+    for char in text:
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+        if char == "," and depth == 0:
+            parts.append("".join(current))
+            current = []
+        else:
+            current.append(char)
+    if current:
+        parts.append("".join(current))
+    return parts
+
+
+def let_names(formula: str) -> list[str]:
+    start = formula.find("LET(")
+    if start < 0:
+        return []
+    depth = 0
+    end = -1
+    for index in range(start + 3, len(formula)):
+        if formula[index] == "(":
+            depth += 1
+        elif formula[index] == ")":
+            depth -= 1
+            if depth == 0:
+                end = index
+                break
+    if end < 0:
+        return []
+    parts = split_top_level(formula[start + 4 : end])
+    return [parts[index].strip() for index in range(0, max(len(parts) - 1, 0), 2)]
+
+
+def unsafe_let_name(name: str) -> str:
+    if re.fullmatch(r"[A-Za-z]", name):
+        return "1-letter name"
+    if re.fullmatch(r"[A-Za-z]{2}", name):
+        return "2-letter column-like name"
+    if re.fullmatch(r"[A-Za-z]{1,3}\d+", name):
+        return "cell-ref collision"
+    if len(name) < 3 or "_" not in name or re.fullmatch(r"[a-z][a-z0-9]*(_[a-z0-9]+)+", name) is None:
+        return "not snake_case >=3 with _"
+    return ""
+
+
+def check_11_let_identifier_safety() -> bool:
+    html = (ROOT / "index.html").read_text(encoding="utf-8")
+    formulas = re.findall(r"id='c1[1-4]-formula'>(=LET\(.*?\))</code>", html)
+    ok = True
+    if len(formulas) != 4:
+        print(f"FAIL: expected 4 spreadsheet LET formulas in index.html, found {len(formulas)}")
+        return False
+    for formula in formulas:
+        decoded = formula.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+        names = let_names(decoded)
+        if not names:
+            print(f"FAIL: could not parse LET names from {decoded[:80]}")
+            ok = False
+            continue
+        for name in names:
+            reason = unsafe_let_name(name)
+            if reason:
+                print(f"FAIL: LET name {name!r} failed identifier safety: {reason}")
+                ok = False
+    if ok:
+        print("PASS: check 11 LET identifier safety gate")
+    return ok
+
+
+def check_12_llms_schema_parity() -> bool:
+    schema = json.loads((ROOT / "schemas" / "intake_schema.json").read_text(encoding="utf-8"))
+    llms = (ROOT / "llms.txt").read_text(encoding="utf-8")
+    ok = True
+    forbidden = ("..", "//", "://", "\\", "<>", "%2e", "%2f", "CR/LF")
+    properties = schema.get("properties") or {}
+    defs = schema.get("$defs") or {}
+    for field, prop in properties.items():
+        resolved = prop
+        if "$ref" in prop:
+            resolved = defs[prop["$ref"].split("/")[-1]]
+        line_match = re.search(rf"^- {re.escape(field)} .*$", llms, flags=re.MULTILINE)
+        if field in ("input", "expected", "observed"):
+            line_match = re.search(rf"^- {re.escape(field)} \(required string\):.*$", llms, flags=re.MULTILINE)
+        if not line_match:
+            print(f"FAIL: llms.txt is missing a schema line for field {field}")
+            ok = False
+            continue
+        line = line_match.group(0)
+        if "minLength" in resolved and f"minLength: {resolved['minLength']}" not in line:
+            print(f"FAIL: llms.txt field {field} is missing exact minLength {resolved['minLength']}")
+            ok = False
+        if "maxLength" in resolved and f"maxLength: {resolved['maxLength']}" not in line:
+            print(f"FAIL: llms.txt field {field} is missing exact maxLength {resolved['maxLength']}")
+            ok = False
+        if "pattern" in resolved and resolved["pattern"] not in line:
+            print(f"FAIL: llms.txt field {field} is missing allowed pattern {resolved['pattern']}")
+            ok = False
+        for token in forbidden:
+            if token not in line:
+                print(f"FAIL: llms.txt field {field} is missing forbidden sequence {token}")
+                ok = False
+    bundle = json.loads((ROOT / "data" / "math_bundle.json").read_text(encoding="utf-8"))
+    record14 = next(row for row in bundle["snapshot"]["tables"]["verifications"] if str(row["id"]) == "14")
+    if record14["formula_expr"] not in llms:
+        print("FAIL: llms.txt is missing the exact v4 Record 14 formula, including P_damped")
+        ok = False
+    if "P_damped(k, s) = 100 * exp(sum_{i=1}^{k-1} 3*alpha(i) + (s - 1)*alpha(k))" not in llms:
+        print("FAIL: llms.txt is missing the exact v4 P_damped equation")
+        ok = False
+    if ok:
+        print("PASS: check 12 llms.txt intake_schema parity and Record 14 P_damped equation")
+    return ok
+
+
+def check_13_fail_closed_html() -> bool:
+    html = (ROOT / "index.html").read_text(encoding="utf-8")
+    ok = True
+    if "class='pill verified'" in html or 'class="pill verified"' in html:
+        print("FAIL: index.html starts a status pill green before WebCrypto verification")
+        ok = False
+    if html.count("pill unverified") < 4:
+        print("FAIL: index.html does not start all calculator pills in a neutral unverified state")
+        ok = False
+    if "Static Reference (outside signed Record 11)" not in html:
+        print("FAIL: index.html is missing the Card 11 static reference sub-box")
+        ok = False
+    if "<noscript>" not in html:
+        print("FAIL: index.html is missing the noscript banner")
+        ok = False
+    if "rendered from the signed data/math_bundle.json bundle" not in html:
+        print("FAIL: index.html is missing the signed-bundle source note under the headline table")
+        ok = False
+    for scope in (
+        "Record 11 DPS formula (does not enforce 281-point budget cap)",
+        "Record 12 selected-composition DPS (not optimal search)",
+        "Record 13 fixed-column card layout",
+        "Record 14 geometric tier power (see calculator for damped comparison)",
+    ):
+        if scope not in html:
+            print(f"FAIL: index.html is missing spreadsheet scope label {scope!r}")
+            ok = False
+    if ok:
+        print("PASS: check 13 fail-closed pills, static reference box, noscript, and formula scopes")
+    return ok
+
+
 def main() -> int:
     checks = (
         check_1_generator,
@@ -534,6 +697,9 @@ def main() -> int:
         check_8_headline_numbers,
         check_9_llms_verify_snippet,
         check_10_calculator_security_and_parity,
+        check_11_let_identifier_safety,
+        check_12_llms_schema_parity,
+        check_13_fail_closed_html,
     )
     results = [check() for check in checks]
     if all(results):

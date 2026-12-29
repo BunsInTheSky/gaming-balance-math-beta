@@ -1,6 +1,6 @@
 {
   "snapshot": {
-    "bundle_version": 3,
+    "bundle_version": 4,
     "filter": {
       "truth_status": "VERIFIED",
       "visibility": "PUBLIC_SAFE"
@@ -12,7 +12,7 @@
           "id": 11,
           "record_id": "11",
           "domain": "math",
-          "version": "3.0.0",
+          "version": "4.0.0",
           "visibility": "PUBLIC_SAFE",
           "truth_status": "VERIFIED",
           "status": "VERIFIED",
@@ -81,7 +81,7 @@
           "id": 12,
           "record_id": "12",
           "domain": "math",
-          "version": "3.0.0",
+          "version": "4.0.0",
           "visibility": "PUBLIC_SAFE",
           "truth_status": "VERIFIED",
           "status": "VERIFIED",
@@ -166,7 +166,7 @@
           "id": 13,
           "record_id": "13",
           "domain": "math",
-          "version": "3.0.0",
+          "version": "4.0.0",
           "visibility": "PUBLIC_SAFE",
           "truth_status": "VERIFIED",
           "status": "VERIFIED",
@@ -186,7 +186,7 @@
             "gif_tick_unit_ms": 10
           },
           "bounds": "Tested N in {4, 7, 11, 12, 30} on 1920x1080 and 1200x1600 canvases; GIF frame delays quantized to integer 10ms centiseconds.",
-          "player_tip": "24 FPS cannot divide 100 centiseconds evenly (4cs = 25 FPS), so alternate [4, 4, 5, 4, 4, 4] centisecond ticks over 6 frames for exact 0 ms loop drift.",
+          "player_tip": "24 FPS cannot divide 100 centiseconds evenly (4cs = 25 FPS), so alternate [4, 4, 4, 4, 4, 5] centisecond ticks over 6 frames for exact 0 ms loop drift.",
           "worked_examples": [
             {
               "label": "12 cards on 1920x1080 canvas",
@@ -239,7 +239,7 @@
           "id": 14,
           "record_id": "14",
           "domain": "math",
-          "version": "3.0.0",
+          "version": "4.0.0",
           "visibility": "PUBLIC_SAFE",
           "truth_status": "VERIFIED",
           "status": "VERIFIED",
@@ -251,7 +251,7 @@
           "version_ref": "Q10 q10_realm_tier_scaling.py (Wave 2 PUBLIC_SAFE)",
           "title": "Geometric vs. damped sub-stage power scaling",
           "player_question": "How much stronger does each upgrade make you?",
-          "formula_expr": "1-indexed tiers k >= 1 over elapsed time T_{k-1} < t <= T_k with T_k = 20*(1.15^k - 1)/0.15 (T_0 = 0), and 1-indexed sub-stages s in {1, 2, 3} with s = ceil(3*(t - T_{k-1})/(T_k - T_{k-1})); P(1,1) = 100; geometric tier curve P_geo(k) = 100 * r^(k - 1); damped curve applies decaying per-tier multiplier so late-tier growth stays bounded",
+          "formula_expr": "1-indexed tiers k >= 1 over elapsed time T_{k-1} < t <= T_k with T_k = 20*(1.15^k - 1)/0.15 (T_0 = 0), and 1-indexed sub-stages s in {1, 2, 3} with s = ceil(3*(t - T_{k-1})/(T_k - T_{k-1})); P(1,1) = 100; geometric tier curve P_geo(k) = 100 * r^(k - 1); damped sub-stage curve P_damped(k, s) = 100 * exp(sum_{i=1}^{k-1} 3*alpha(i) + (s - 1)*alpha(k)) where alpha(i) = alpha_0 / (1 + d*(i - 1)), alpha_0 = 0.35, d = 0.12",
           "parameters": {
             "base_power": 100.0,
             "tier1_width_steps": 20.0,
@@ -342,17 +342,17 @@
     }
   },
   "manifest": {
-    "bundle_version": 3,
-    "exported_at_et": "2026-12-29T14:14:00-05:00",
+    "bundle_version": 4,
+    "exported_at_et": "2026-12-29T15:22:00-05:00",
     "mode": "math",
     "row_counts": {
       "verifications": 4
     },
     "sha256": {
-      "snapshot.json": "04b1b754a1280e6cf2635c6a4d90605aea92ee7172c64c3c0cab336a2ae5f70e"
+      "snapshot.json": "4420a569f83cdc02de83237efe4d92b8e25a712f7f8d2d652f0e0facff16a1ac"
     },
     "signature_algorithm": "Ed25519",
     "total_rows": 4
   },
-  "signature": "aXtmlY1XHehTbsmF-e7llX2wM5gyjujWqNXyeTNH7aX9gRCyUC1YnEqOPCdHWUPeyiECdQxhh1o-bfVPAMrVAw"
+  "signature": "ArV9J_0ziZo0EmJUNtemJ0EGi6pPl5aDzg2JXLwrPtPTRno1B2zpmApey13Il4p3X76__q8mwe8zmrNj2MDoCQ"
 }

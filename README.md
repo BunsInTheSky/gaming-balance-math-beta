@@ -4,14 +4,14 @@ This repository hosts a public, read-only static site of tested gaming and balan
 
 Public site: https://bunsinthesky.github.io/gaming-balance-math-beta/
 
-Version 3 seals the full PUBLIC_SAFE VERIFIED formulas, parameters, bounds, player tips, and worked examples for records 11-14 in `data/math_bundle.json`. Charts and the ASR LIVE 0.8.30 summary are static reference context outside that signature.
+Version 4 seals the full PUBLIC_SAFE VERIFIED formulas, parameters, bounds, player tips, and worked examples for records 11-14 in `data/math_bundle.json`. Charts and the ASR LIVE 0.8.30 summary are static reference context outside that signature.
 
 Headline gameplay numbers:
 
-- Record 11: Peak DPS `367.69` (`CD_eff = 3.564s`, `BASE_STAT = 109`, `dS_dmg = 128`, `dS_multi = 153`). `S_i = 109 + dS_i`.
-- Record 12: Budget `400` optimal `1,508 DPS` (`4 Heavy + Aura B`); `200` optimal `620 DPS`; zero-drop CDR `33.33%` (strict/queued) / `25%` (early-accept). Early-accept fires inside a 0.25s grace window and resets from trigger time. Queued-until-ready waits until the ability is ready and still needs 33.33% CDR.
-- Record 13: `12` cards (`6x2`), `298.67 × 448 px`, `77.43%` canvas; zero-drift `24 FPS` `[4,4,4,4,4,5]`.
-- Record 14: Geometric `24,300` (Tier 6, `r=3`) and `195,312,500` (Tier 10, `r=5`) vs. damped scaling. Geometric vs. damped scaling means unbounded exponential jumps vs. curves that slow down at high tiers. Tiers and sub-stages are 1-indexed.
+- Record 11: Peak DPS `367.69` (effective cooldown `3.564s`, base stat `109`, damage allocation `128`, multi-hit allocation `153`). `S_i = 109 + dS_i`.
+- Record 12: Budget `400` optimal `1,508 DPS` (`4 Heavy + Aura B`); `200` optimal `620 DPS`; never-miss cooldown reduction `33.33%` (strict timing / queued-until-ready) / `25%` (early-accept grace window). Early-accept fires inside a 0.25s grace window and resets from trigger time. Queued-until-ready waits until the ability is ready and still needs 33.33% CDR.
+- Record 13: `12` cards (`6x2`), `298.67 × 448 px`, `77.43%` canvas; zero-drift `24 FPS` `[4, 4, 4, 4, 4, 5]` hundredths of a second / centiseconds.
+- Record 14: Geometric `24,300` (Tier 6, `r=3`) vs. damped `9,318.09` at Tier 6; geometric `195,312,500` (Tier 10, `r=5`). Geometric vs. damped scaling means unbounded exponential jumps vs. curves that slow down at high tiers. Tiers and sub-stages are 1-indexed.
 
 ## Site files
 

@@ -18,12 +18,31 @@ LLMS_PATH = ROOT / "llms.txt"
 PAGES_BASE = "https://bunsinthesky.github.io/gaming-balance-math-beta"
 RECORD_IDS = ("11", "12", "13", "14")
 HEAD_BUDGET = 15000
-HEADLINE_NUMBERS = ("367.69", "1,508", "77.43%", "24,300")
+HEADLINE_NUMBERS = ("367.69", "1,508", "77.43%", "24,300", "9,318.09")
 HEADLINES = {
-    "11": "Peak DPS 367.69 (CD_eff = 3.564s, BASE_STAT = 109, dS_dmg = 128, dS_multi = 153)",
-    "12": "Budget 400 optimal 1,508 DPS (4 Heavy + Aura B); 200 optimal 620 DPS; zero-drop CDR 33.33% (strict/queued) / 25% (early-accept)",
-    "13": "12 cards (6x2), 298.67 × 448 px, 77.43% canvas; zero-drift 24 FPS [4,4,4,4,4,5]",
-    "14": "Geometric 24,300 (Tier 6, r=3) and 195,312,500 (Tier 10, r=5) vs. damped scaling",
+    "11": (
+        "Peak DPS 367.69 (effective cooldown 3.564s, base stat 109, "
+        "damage allocation 128, multi-hit allocation 153)"
+    ),
+    "12": (
+        "Budget 400 optimal 1,508 DPS (4 Heavy + Aura B); 200 optimal 620 DPS; "
+        "never-miss cooldown reduction 33.33% (strict timing / queued-until-ready) / "
+        "25% (early-accept grace window)"
+    ),
+    "13": (
+        "12 cards (6x2), 298.67 × 448 px, 77.43% canvas; zero-drift 24 FPS "
+        "[4, 4, 4, 4, 4, 5] hundredths of a second / centiseconds"
+    ),
+    "14": (
+        "Geometric 24,300 (Tier 6, r=3) vs. damped 9,318.09 at Tier 6; "
+        "geometric 195,312,500 (Tier 10, r=5)"
+    ),
+}
+FORMULA_SCOPES = {
+    "11": "Record 11 DPS formula (does not enforce 281-point budget cap)",
+    "12": "Record 12 selected-composition DPS (not optimal search)",
+    "13": "Record 13 fixed-column card layout",
+    "14": "Record 14 geometric tier power (see calculator for damped comparison)",
 }
 RECORD_SUBTITLES = {
     "12": "Trigger thresholds: minimum cooldown reduction so fast triggers never miss a cast.",
@@ -180,6 +199,20 @@ def pair_html(range_id: str, number_id: str, label: str, minimum: str, maximum: 
     )
 
 
+def sheet_num(value: object) -> str:
+    number = float(value)
+    if not math.isfinite(number):
+        raise SystemExit(f"spreadsheet formula constant is not finite: {value!r}")
+    if isinstance(value, bool):
+        raise SystemExit("spreadsheet formula constant cannot be a boolean")
+    if isinstance(value, int):
+        return str(value)
+    text = str(value)
+    if text.endswith(".0"):
+        return text
+    return text
+
+
 def formula_preview_11(row: dict) -> str:
     p = row["parameters"]
     expr = row["formula_expr"]
@@ -187,32 +220,43 @@ def formula_preview_11(row: dict) -> str:
     multi_coeff = expr.split("E_H = 1 + ", 1)[1].split(" * S_multi", 1)[0]
     cap = float(p["HASTE_CAP_pct"]) / 100.0
     return (
-        f"=LET(BASE,{p['BASE_STAT']},RIDER,{p['RIDER_P']},CAP,{cap},CAPSTAT,{p['HASTE_CAP_STAT']},"
-        f"FLOOR,{p['CD_FLOOR_s']},GCD,{p['GCD_MIN_s']},CD,B2,DMG,B3,MULTI,B4,HASTE,B5,BONUS,B6,"
-        f"Sdmg,BASE+DMG,Smulti,BASE+MULTI,Shaste,BASE+HASTE,Ch,MIN(CAP,CAP*Shaste/CAPSTAT),"
-        f"CDeff,IF(CD<FLOOR,MAX(GCD,CD),MAX(GCD,MAX(FLOOR,CD*(1-Ch-BONUS)))),D,{damage_base}+Sdmg,"
-        f"EH,1+{multi_coeff}*Smulti,(D*EH+RIDER*EH)/CDeff)"
+        f"=LET(base_stat,{sheet_num(p['BASE_STAT'])},rider_p,{sheet_num(p['RIDER_P'])},"
+        f"haste_cap,{sheet_num(cap)},haste_cap_stat,{sheet_num(p['HASTE_CAP_STAT'])},"
+        f"cd_floor,{sheet_num(p['CD_FLOOR_s'])},gcd_min,{sheet_num(p['GCD_MIN_s'])},"
+        f"cd_base,B2,dmg_alloc,B3,multi_alloc,B4,haste_alloc,B5,cdr_bonus,B6,"
+        f"stat_dmg,base_stat+dmg_alloc,stat_multi,base_stat+multi_alloc,stat_haste,base_stat+haste_alloc,"
+        f"haste_frac,MIN(haste_cap,haste_cap*stat_haste/haste_cap_stat),"
+        f"cd_eff,IF(cd_base<cd_floor,MAX(gcd_min,cd_base),MAX(gcd_min,MAX(cd_floor,cd_base*(1-haste_frac-cdr_bonus)))),"
+        f"dmg_total,{sheet_num(damage_base)}+stat_dmg,expected_hits,1+{sheet_num(multi_coeff)}*stat_multi,"
+        f"(dmg_total*expected_hits+rider_p*expected_hits)/cd_eff)"
     )
 
 
 def formula_preview_12(row: dict) -> str:
     p = row["parameters"]
     return (
-        f"=LET(nS,B2,nH,B3,A,B4,B,B5,({p['small_unit_dps']}*nS+{p['heavy_unit_dps']}*nH)"
-        f"*IF(A,{p['aura_A_mult']},1)*IF(B,{p['aura_B_mult']},1))"
+        f"=LET(small_count,B2,heavy_count,B3,aura_a,B4,aura_b,B5,"
+        f"({sheet_num(p['small_unit_dps'])}*small_count+{sheet_num(p['heavy_unit_dps'])}*heavy_count)"
+        f"*IF(aura_a,{sheet_num(p['aura_A_mult'])},1)*IF(aura_b,{sheet_num(p['aura_B_mult'])},1))"
     )
 
 
 def formula_preview_13() -> str:
     return (
-        "=LET(N,B2,W,B3,H,B4,M,B5,G,B6,A,B7,COLS,B8,ROWS,CEILING(N/COLS,1),"
-        "CELLW,(W-2*M-(COLS-1)*G)/COLS,CELLH,(H-2*M-(ROWS-1)*G)/ROWS,"
-        "CARDH,MIN(CELLH,CELLW/A),CARDW,A*CARDH,N*CARDW*CARDH/(W*H)*100)"
+        "=LET(card_count,B2,canvas_w,B3,canvas_h,B4,margin_px,B5,gap_px,B6,aspect_r,B7,col_count,B8,"
+        "row_count,CEILING(card_count/col_count,1),"
+        "cell_w,(canvas_w-2*margin_px-(col_count-1)*gap_px)/col_count,"
+        "cell_h,(canvas_h-2*margin_px-(row_count-1)*gap_px)/row_count,"
+        "card_h,MIN(cell_h,cell_w/aspect_r),card_w,aspect_r*card_h,"
+        "card_count*card_w*card_h/(canvas_w*canvas_h)*100)"
     )
 
 
 def formula_preview_14(row: dict) -> str:
-    return f"=LET(BASE,{row['parameters']['base_power']},K,B2,R,B3,BASE*R^(K-1))"
+    return (
+        f"=LET(base_power,{sheet_num(row['parameters']['base_power'])},"
+        f"tier_k,B2,ratio_r,B3,base_power*ratio_r^(tier_k-1))"
+    )
 
 
 def calculator_card(
@@ -224,6 +268,7 @@ def calculator_card(
     verdict: str,
     formula: str,
     presets: str,
+    extra: str = "",
 ) -> str:
     return (
         f"<article class='panel calc' id='calc-{esc(record_id)}'>"
@@ -231,16 +276,19 @@ def calculator_card(
         f"<h3>Record {esc(record_id)} — {esc(title)}</h3>"
         f"{presets}"
         f"{controls}"
+        f"{extra}"
         "</div>"
         "<div>"
-        f"<div class='pill verified' id='c{esc(record_id)}-pill'>Verified Preset</div>"
+        f"<div class='pill unverified' id='c{esc(record_id)}-pill'>Unverified in this browser — verify via CLI</div>"
         f"<div class='readout' id='c{esc(record_id)}-readout'>{esc(readout)}</div>"
         f"<p class='small' id='c{esc(record_id)}-detail'>{esc(detail)}</p>"
+        f"<p class='small clamped' id='c{esc(record_id)}-clamped' hidden>Clamped</p>"
         f"<div class='verdict' id='c{esc(record_id)}-verdict'>{esc(verdict)}</div>"
         "<div class='actions'>"
         f"<button type='button' id='c{esc(record_id)}-reset' hidden>Reset to Verified Preset</button>"
         f"<button type='button' id='c{esc(record_id)}-copy'>Copy as Spreadsheet Formula</button>"
         "</div>"
+        f"<p class='small formula-scope' id='c{esc(record_id)}-scope'>{esc(FORMULA_SCOPES[record_id])}</p>"
         f"<code class='formula-preview' id='c{esc(record_id)}-formula'>{esc(formula)}</code>"
         "</div>"
         "</article>"
@@ -267,7 +315,7 @@ def calculators_html(rows: list[dict]) -> str:
     cards = [
         calculator_card(
             "11",
-            "Stat Allocation, Haste Cap & Multi-Strike Decay",
+            "Stat Allocation, Haste Cap & Cooldown Floor",
             "".join(
                 [
                     pair_html("c11-cd", "c11-cd-num", "CD_base (s)", "0.5", "10.0", "0.1", ex11["input"]["CD_base"]),
@@ -275,20 +323,12 @@ def calculators_html(rows: list[dict]) -> str:
                     pair_html("c11-multi", "c11-multi-num", "dS_multi", "0", "281", "1", ex11["output"]["dS_multi"]),
                     pair_html("c11-haste", "c11-haste-num", "dS_haste", "0", "281", "1", ex11["output"]["dS_haste"]),
                     pair_html("c11-bonus", "c11-bonus-num", "c_bonus", "0", "0.50", "0.01", ex11["input"]["c_bonus"]),
-                    (
-                        "<label for='c11-k-num'>Multi-Strike extra-hit k</label>"
-                        "<div class='pair'>"
-                        "<input type='range' id='c11-k' min='1' max='8' step='1' value='1' "
-                        "data-ms-floor='0.15' data-ms-start='0.75' data-ms-decay='0.70'>"
-                        "<input type='number' id='c11-k-num' min='1' max='8' step='1' value='1'>"
-                        "</div>"
-                    ),
                 ]
             ),
             f"{fmt_fixed(ex11['output']['peak_DPS'], 2)} DPS",
-            f"CD_eff {fmt_fixed(ex11['output']['CD_eff'], 3)}s · extra-hit k=1 75.00%",
+            f"Effective cooldown {fmt_fixed(ex11['output']['CD_eff'], 3)}s",
             (
-                f"Peak DPS is {fmt_fixed(ex11['output']['peak_DPS'], 2)} at CD_eff "
+                f"Peak DPS is {fmt_fixed(ex11['output']['peak_DPS'], 2)} at effective cooldown "
                 f"{fmt_fixed(ex11['output']['CD_eff'], 3)}s. Haste is still below the cap and the cooldown is above the floor."
             ),
             formula_preview_11(r11),
@@ -296,6 +336,20 @@ def calculators_html(rows: list[dict]) -> str:
                 "<div class='actions'>"
                 "<button type='button' data-preset-card='11' data-preset-index='0'>Preset CD_base=4.0s</button>"
                 "<button type='button' data-preset-card='11' data-preset-index='1'>Preset CD_base=1.5s</button>"
+                "</div>"
+            ),
+            extra=(
+                "<div class='static-ref' id='c11-static-ref'>"
+                "<h4>Static Reference (outside signed Record 11)</h4>"
+                "<p class='small'>Unsigned Multi-Strike extra-hit helper using 0.15 / 0.75 / 0.70. "
+                "These reference numbers are not part of signed Record 11.</p>"
+                "<label for='c11-k-num'>Multi-Strike extra-hit k</label>"
+                "<div class='pair'>"
+                "<input type='range' id='c11-k' min='1' max='8' step='1' value='1' "
+                "data-ms-floor='0.15' data-ms-start='0.75' data-ms-decay='0.70'>"
+                "<input type='number' id='c11-k-num' min='1' max='8' step='1' value='1'>"
+                "</div>"
+                "<p class='small' id='c11-ms-detail'>extra-hit k=1 75.00%</p>"
                 "</div>"
             ),
         ),
@@ -313,9 +367,6 @@ def calculators_html(rows: list[dict]) -> str:
                         "<label><input type='checkbox' id='c12-aura-b' checked> Aura B</label>"
                         "</div>"
                     ),
-                    pair_html("c12-g0", "c12-g0-num", "Trigger G0 (s)", "0.5", "10.0", "0.05", r12["parameters"]["base_cooldown_s"]),
-                    pair_html("c12-ttrig", "c12-ttrig-num", "T_trig (s)", "0.25", "8.0", "0.05", r12["parameters"]["trigger_interval_s"]),
-                    pair_html("c12-eps", "c12-eps-num", "eps (s)", "0.00", "1.00", "0.01", r12["parameters"]["grace_window_s"]),
                 ]
             ),
             f"{fmt_fixed(ex12['output']['total_DPS'], 0)} DPS",
@@ -332,7 +383,19 @@ def calculators_html(rows: list[dict]) -> str:
                 "<div class='actions'>"
                 "<button type='button' data-preset-card='12' data-preset-index='0'>Preset Budget=200</button>"
                 "<button type='button' data-preset-card='12' data-preset-index='1'>Preset Budget=400</button>"
+                "</div>"
+            ),
+            extra=(
+                "<div class='subpanel' id='c12-trigger-panel'>"
+                "<h4>Trigger breakpoints</h4>"
+                "<p class='small'>Dedicated signed trigger worked example. This panel does not change the unit composition.</p>"
+                "<div class='actions'>"
                 "<button type='button' data-preset-card='12' data-preset-index='2'>Preset Trigger breakpoints</button>"
+                "</div>"
+                + pair_html("c12-g0", "c12-g0-num", "Trigger G0 (s)", "0.5", "10.0", "0.05", r12["parameters"]["base_cooldown_s"])
+                + pair_html("c12-ttrig", "c12-ttrig-num", "T_trig (s)", "0.25", "8.0", "0.05", r12["parameters"]["trigger_interval_s"])
+                + pair_html("c12-eps", "c12-eps-num", "eps (s)", "0.00", "1.00", "0.01", r12["parameters"]["grace_window_s"])
+                + "<p class='small' id='c12-trigger-detail'>Strict/queued never-miss needs 33.33% CDR; early-accept needs 25.0%.</p>"
                 "</div>"
             ),
         ),
@@ -614,8 +677,12 @@ details.seal summary{cursor:pointer;font-size:22px;font-weight:700} .hashlist{pa
 .calcgrid{display:grid;gap:14px} .calc{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(220px,.85fr);gap:16px}
 .pair{display:grid;grid-template-columns:1fr 92px;gap:8px;align-items:center} .readout{font-variant-numeric:tabular-nums;font-weight:800;font-size:28px;line-height:1.15}
 .pill{display:inline-block;border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700} .pill.verified{background:#14532d;color:#bbf7d0}
-.pill.custom{background:#1e3a8a;color:#bfdbfe} .verdict{margin-top:10px;padding:10px;border-radius:9px;background:#0b1423;border:1px solid var(--line)}
+.pill.custom{background:#1e3a8a;color:#bfdbfe} .pill.unverified{background:#334155;color:#e2e8f0} .pill.tamper{background:#7f1d1d;color:#fecaca}
+.verdict{margin-top:10px;padding:10px;border-radius:9px;background:#0b1423;border:1px solid var(--line)}
 .formula-preview{display:block;margin-top:8px} .toggle{display:flex;gap:12px;flex-wrap:wrap;margin:8px 0} .toggle label{display:flex;gap:6px;align-items:center;font-weight:650}
+.static-ref,.subpanel{margin-top:14px;padding:12px;border:1px dashed #64748b;border-radius:10px;background:#0f172a}
+.static-ref h4,.subpanel h4{margin:0 0 6px;font-size:15px} .clamped{color:#fde68a;font-weight:700} .formula-scope{margin-top:8px}
+noscript .banner, .noscript-banner{display:block;margin:0 0 18px;padding:12px 14px;border-radius:10px;background:#1e293b;border:1px solid #64748b}
 @media(max-width:850px){.grid3,.calc{grid-template-columns:1fr} table{font-size:12px}}
 @media(max-width:700px){
 .records table,.records thead,.records tbody,.records th,.records td,.records tr{display:block;width:100%}
@@ -931,6 +998,9 @@ def build_index(bundle: dict, public_key: str) -> str:
 </nav>
 </div></header>
 <main class="wrap">
+<noscript>
+<p class="banner noscript-banner">JavaScript is off. The static verified numbers and developer hashes on this page remain readable. Interactive sliders require JavaScript.</p>
+</noscript>
 <div class="hero">
 <h1>Game math you can check.</h1>
 <p class="lead">See how game upgrades, cooldowns, and ability timing work. Explore tested calculations and verify that the published results haven't been changed.</p>
@@ -947,6 +1017,7 @@ def build_index(bundle: dict, public_key: str) -> str:
 </tbody>
 </table>
 </div>
+<p class="small" id="bundle-source-note">On-page numbers are rendered from the signed data/math_bundle.json bundle. Verify the raw JSON file via the developer drawer or CLI.</p>
 </section>
 {calculators_html(rows)}
 <section aria-labelledby="charts-title">
@@ -975,7 +1046,7 @@ def build_index(bundle: dict, public_key: str) -> str:
 <p>Build a quarantined suggestion payload that matches <a href="./schemas/intake_schema.json">./schemas/intake_schema.json</a>.</p>
 <p class="small">GitHub Pages is read-only static hosting, so there is no live POST endpoint yet. Copy the JSON and paste it into a new issue at https://github.com/BunsInTheSky/gaming-balance-math-beta/issues for quarantined review.</p>
 <label for="version">Bundle or game version <span class="key">version</span></label>
-<input id="version" maxlength="32" value="3.0.0">
+<input id="version" maxlength="32" value="4.0.0">
 <label for="entry_id">Verified record ID, optional <span class="key">entry_id</span></label>
 <select id="entry_id">
 <option value="">None</option>
@@ -1034,6 +1105,10 @@ def build_index(bundle: dict, public_key: str) -> str:
             + f" within the first {HEAD_BUDGET} bytes"
         )
     missing_numbers = [token for token in HEADLINE_NUMBERS if token.encode("utf-8") not in head]
+    if b"pill verified" in encoded.split(b'id="calculators"', 1)[-1][:4000] and b"pill unverified" not in encoded:
+        raise SystemExit("generated index.html starts calculator pills green before verification")
+    if encoded.count(b"pill unverified") < 4:
+        raise SystemExit("generated index.html must start all calculator pills unverified")
     if missing_numbers:
         raise SystemExit(
             "generated index.html does not place headline numbers "
@@ -1071,7 +1146,7 @@ def build_llms(bundle: dict) -> str:
         "",
         f"Canonical public base URL: {PAGES_BASE}/",
         "",
-        "Version 3 seals the full PUBLIC_SAFE VERIFIED formulas, parameters, bounds, player tips, and worked examples for records 11-14.",
+        "Version 4 seals the full PUBLIC_SAFE VERIFIED formulas, parameters, bounds, player tips, and worked examples for records 11-14.",
         "",
         "## Files",
         "",
@@ -1091,20 +1166,26 @@ def build_llms(bundle: dict) -> str:
     ]
     clarifications = {
         "11": (
-            "Headline: Peak DPS 367.69 (CD_eff = 3.564s, BASE_STAT = 109, dS_dmg = 128, dS_multi = 153). "
+            "Headline: Peak DPS 367.69 (effective cooldown 3.564s, base stat 109, "
+            "damage allocation 128, multi-hit allocation 153). "
             "BASE_STAT = 109 and S_i = 109 + dS_i."
         ),
         "12": (
             "Headline: Budget 400 optimal 1,508 DPS (4 Heavy + Aura B); 200 optimal 620 DPS; "
-            "zero-drop CDR 33.33% (strict/queued) / 25% (early-accept). "
+            "never-miss cooldown reduction 33.33% (strict timing / queued-until-ready) / "
+            "25% (early-accept grace window). "
             "Trigger thresholds are the minimum cooldown reduction so fast triggers never miss a cast. "
             "Early-accept fires when a trigger arrives within 0.25s of ready and resets the cooldown from trigger time t, so 25% CDR can reach zero-drop. "
             "Queued-until-ready buffers the trigger until the ability is ready and resets from ready, so it still needs 33.33% CDR to avoid backlog. "
             "Strict timing also needs 33.33% CDR."
         ),
-        "13": "Headline: 12 cards (6x2), 298.67 × 448 px, 77.43% canvas; zero-drift 24 FPS [4,4,4,4,4,5].",
+        "13": (
+            "Headline: 12 cards (6x2), 298.67 × 448 px, 77.43% canvas; zero-drift 24 FPS "
+            "[4, 4, 4, 4, 4, 5] hundredths of a second / centiseconds."
+        ),
         "14": (
-            "Headline: Geometric 24,300 (Tier 6, r=3) and 195,312,500 (Tier 10, r=5) vs. damped scaling. "
+            "Headline: Geometric 24,300 (Tier 6, r=3) vs. damped 9,318.09 at Tier 6; "
+            "geometric 195,312,500 (Tier 10, r=5). "
             "Geometric vs. damped scaling means unbounded exponential jumps vs. curves that slow down at high tiers. "
             "Tiers and sub-stages are 1-indexed: k >= 1 and s in {1, 2, 3}. "
             "Step t=150 maps to tier 6, sub-stage 2. Step t=350 maps to tier 10, sub-stage 1."
@@ -1151,10 +1232,12 @@ def build_llms(bundle: dict) -> str:
             "",
             f"The human page has a Copy-Paste JSON Builder (Static Beta) whose fields match {pages_link('schemas/intake_schema.json', 'schemas/intake_schema.json')}:",
             "",
-            "- version (required): ^[A-Za-z0-9._-]{1,32}$",
-            '- entry_id (optional string): "11", "12", "13", or "14"',
-            "- input, expected, observed (required, max 160): math punctuation %, :, and / are allowed here only",
-            "- test_ref (required string, maximum 120 characters): safe relative reference without .., //, ://, %, or :",
+            "- version (required string): minLength: 1, maxLength: 32, allowed pattern ^[A-Za-z0-9._-]{1,32}$. Forbidden sequences: .., //, ://, \\, <>, %2e, %2f, CR/LF.",
+            '- entry_id (optional string): allowed values "11", "12", "13", or "14". No minLength or maxLength. Forbidden sequences: .., //, ://, \\, <>, %2e, %2f, CR/LF.',
+            "- input (required string): minLength: 1, maxLength: 160, allowed pattern ^[^\\\\<>\\r\\n]{1,160}$. Forbidden sequences: .., //, ://, \\, <>, %2e, %2f, CR/LF. Math punctuation %, :, and / are allowed here.",
+            "- expected (required string): minLength: 1, maxLength: 160, allowed pattern ^[^\\\\<>\\r\\n]{1,160}$. Forbidden sequences: .., //, ://, \\, <>, %2e, %2f, CR/LF. Math punctuation %, :, and / are allowed here.",
+            "- observed (required string): minLength: 1, maxLength: 160, allowed pattern ^[^\\\\<>\\r\\n]{1,160}$. Forbidden sequences: .., //, ://, \\, <>, %2e, %2f, CR/LF. Math punctuation %, :, and / are allowed here.",
+            "- test_ref (required string): minLength: 1, maxLength: 120, allowed pattern ^[A-Za-z0-9._/-]{1,120}$. Forbidden sequences: .., //, ://, \\, <>, %2e, %2f, CR/LF, and also % or :.",
             "",
             "GitHub Pages is read-only static hosting, so there is no live POST endpoint. Copy the JSON and paste it into a repository issue for quarantined review.",
             "",

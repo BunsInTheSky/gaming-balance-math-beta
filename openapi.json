@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Verified Gaming & Balance Math Beta",
-    "version": "3.0.0-beta",
+    "version": "4.0.0-beta",
     "description": "Read-only signed gaming and balance math for GitHub Pages. Every path is a static GET file hosted on this site."
   },
   "servers": [
