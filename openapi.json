@@ -137,6 +137,24 @@
           }
         }
       }
+    },
+    "/assets/calculators.js": {
+      "get": {
+        "operationId": "getCalculatorsJs",
+        "summary": "Get the bundle-driven client-side calculator script",
+        "responses": {
+          "200": {
+            "description": "Deferred calculator script for records 11-14",
+            "content": {
+              "text/javascript": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {

@@ -161,6 +161,250 @@ def hash_list_html(rows: list[dict]) -> str:
     return "<ul class='hashlist'>" + "".join(items) + "</ul>"
 
 
+def row_map(rows: list[dict]) -> dict[str, dict]:
+    return {str(row["id"]): row for row in rows}
+
+
+def fmt_fixed(value: object, digits: int) -> str:
+    return f"{float(value):,.{digits}f}"
+
+
+def pair_html(range_id: str, number_id: str, label: str, minimum: str, maximum: str, step: str, value: object) -> str:
+    shown = esc(value)
+    return (
+        f"<label for='{esc(number_id)}'>{esc(label)}</label>"
+        "<div class='pair'>"
+        f"<input type='range' id='{esc(range_id)}' min='{esc(minimum)}' max='{esc(maximum)}' step='{esc(step)}' value='{shown}'>"
+        f"<input type='number' id='{esc(number_id)}' min='{esc(minimum)}' max='{esc(maximum)}' step='{esc(step)}' value='{shown}'>"
+        "</div>"
+    )
+
+
+def formula_preview_11(row: dict) -> str:
+    p = row["parameters"]
+    expr = row["formula_expr"]
+    damage_base = expr.split("D = ", 1)[1].split(" + S_dmg", 1)[0]
+    multi_coeff = expr.split("E_H = 1 + ", 1)[1].split(" * S_multi", 1)[0]
+    cap = float(p["HASTE_CAP_pct"]) / 100.0
+    return (
+        f"=LET(BASE,{p['BASE_STAT']},RIDER,{p['RIDER_P']},CAP,{cap},CAPSTAT,{p['HASTE_CAP_STAT']},"
+        f"FLOOR,{p['CD_FLOOR_s']},GCD,{p['GCD_MIN_s']},CD,B2,DMG,B3,MULTI,B4,HASTE,B5,BONUS,B6,"
+        f"Sdmg,BASE+DMG,Smulti,BASE+MULTI,Shaste,BASE+HASTE,Ch,MIN(CAP,CAP*Shaste/CAPSTAT),"
+        f"CDeff,IF(CD<FLOOR,MAX(GCD,CD),MAX(GCD,MAX(FLOOR,CD*(1-Ch-BONUS)))),D,{damage_base}+Sdmg,"
+        f"EH,1+{multi_coeff}*Smulti,(D*EH+RIDER*EH)/CDeff)"
+    )
+
+
+def formula_preview_12(row: dict) -> str:
+    p = row["parameters"]
+    return (
+        f"=LET(nS,B2,nH,B3,A,B4,B,B5,({p['small_unit_dps']}*nS+{p['heavy_unit_dps']}*nH)"
+        f"*IF(A,{p['aura_A_mult']},1)*IF(B,{p['aura_B_mult']},1))"
+    )
+
+
+def formula_preview_13() -> str:
+    return (
+        "=LET(N,B2,W,B3,H,B4,M,B5,G,B6,A,B7,COLS,B8,ROWS,CEILING(N/COLS,1),"
+        "CELLW,(W-2*M-(COLS-1)*G)/COLS,CELLH,(H-2*M-(ROWS-1)*G)/ROWS,"
+        "CARDH,MIN(CELLH,CELLW/A),CARDW,A*CARDH,N*CARDW*CARDH/(W*H)*100)"
+    )
+
+
+def formula_preview_14(row: dict) -> str:
+    return f"=LET(BASE,{row['parameters']['base_power']},K,B2,R,B3,BASE*R^(K-1))"
+
+
+def calculator_card(
+    record_id: str,
+    title: str,
+    controls: str,
+    readout: str,
+    detail: str,
+    verdict: str,
+    formula: str,
+    presets: str,
+) -> str:
+    return (
+        f"<article class='panel calc' id='calc-{esc(record_id)}'>"
+        "<div>"
+        f"<h3>Record {esc(record_id)} — {esc(title)}</h3>"
+        f"{presets}"
+        f"{controls}"
+        "</div>"
+        "<div>"
+        f"<div class='pill verified' id='c{esc(record_id)}-pill'>Verified Preset</div>"
+        f"<div class='readout' id='c{esc(record_id)}-readout'>{esc(readout)}</div>"
+        f"<p class='small' id='c{esc(record_id)}-detail'>{esc(detail)}</p>"
+        f"<div class='verdict' id='c{esc(record_id)}-verdict'>{esc(verdict)}</div>"
+        "<div class='actions'>"
+        f"<button type='button' id='c{esc(record_id)}-reset' hidden>Reset to Verified Preset</button>"
+        f"<button type='button' id='c{esc(record_id)}-copy'>Copy as Spreadsheet Formula</button>"
+        "</div>"
+        f"<code class='formula-preview' id='c{esc(record_id)}-formula'>{esc(formula)}</code>"
+        "</div>"
+        "</article>"
+    )
+
+
+def calculators_html(rows: list[dict]) -> str:
+    by_id = row_map(rows)
+    r11 = by_id["11"]
+    r12 = by_id["12"]
+    r13 = by_id["13"]
+    r14 = by_id["14"]
+    ex11 = r11["worked_examples"][0]
+    ex12 = r12["worked_examples"][1]
+    pack = r13["worked_examples"][0]
+    gif = r13["worked_examples"][1]
+    scale = r14["worked_examples"][0]
+    canvas = str(pack["input"]["canvas"]).split("x")
+    aspect_text = str(r13["parameters"]["card_aspect_ratio"])
+    aspect_w, aspect_h = aspect_text.split(":")
+    aspect = float(aspect_w) / float(aspect_h)
+    geo = scale["output"]["models"]["geo_r3.0"]["P"]
+    damped = scale["output"]["models"]["damped_substage"]["P"]
+    cards = [
+        calculator_card(
+            "11",
+            "Stat Allocation, Haste Cap & Multi-Strike Decay",
+            "".join(
+                [
+                    pair_html("c11-cd", "c11-cd-num", "CD_base (s)", "0.5", "10.0", "0.1", ex11["input"]["CD_base"]),
+                    pair_html("c11-dmg", "c11-dmg-num", "dS_dmg", "0", "281", "1", ex11["output"]["dS_dmg"]),
+                    pair_html("c11-multi", "c11-multi-num", "dS_multi", "0", "281", "1", ex11["output"]["dS_multi"]),
+                    pair_html("c11-haste", "c11-haste-num", "dS_haste", "0", "281", "1", ex11["output"]["dS_haste"]),
+                    pair_html("c11-bonus", "c11-bonus-num", "c_bonus", "0", "0.50", "0.01", ex11["input"]["c_bonus"]),
+                    (
+                        "<label for='c11-k-num'>Multi-Strike extra-hit k</label>"
+                        "<div class='pair'>"
+                        "<input type='range' id='c11-k' min='1' max='8' step='1' value='1' "
+                        "data-ms-floor='0.15' data-ms-start='0.75' data-ms-decay='0.70'>"
+                        "<input type='number' id='c11-k-num' min='1' max='8' step='1' value='1'>"
+                        "</div>"
+                    ),
+                ]
+            ),
+            f"{fmt_fixed(ex11['output']['peak_DPS'], 2)} DPS",
+            f"CD_eff {fmt_fixed(ex11['output']['CD_eff'], 3)}s · extra-hit k=1 75.00%",
+            (
+                f"Peak DPS is {fmt_fixed(ex11['output']['peak_DPS'], 2)} at CD_eff "
+                f"{fmt_fixed(ex11['output']['CD_eff'], 3)}s. Haste is still below the cap and the cooldown is above the floor."
+            ),
+            formula_preview_11(r11),
+            (
+                "<div class='actions'>"
+                "<button type='button' data-preset-card='11' data-preset-index='0'>Preset CD_base=4.0s</button>"
+                "<button type='button' data-preset-card='11' data-preset-index='1'>Preset CD_base=1.5s</button>"
+                "</div>"
+            ),
+        ),
+        calculator_card(
+            "12",
+            "Units vs. Team Auras & Trigger Cooldown Thresholds",
+            "".join(
+                [
+                    pair_html("c12-budget", "c12-budget-num", "Budget B", "100", "600", "1", ex12["output"]["B"]),
+                    pair_html("c12-ns", "c12-ns-num", "n_S small units", "0", "18", "1", ex12["output"]["n_S"]),
+                    pair_html("c12-nh", "c12-nh-num", "n_H heavy units", "0", "8", "1", ex12["output"]["n_H"]),
+                    (
+                        "<div class='toggle'>"
+                        "<label><input type='checkbox' id='c12-aura-a'> Aura A</label>"
+                        "<label><input type='checkbox' id='c12-aura-b' checked> Aura B</label>"
+                        "</div>"
+                    ),
+                    pair_html("c12-g0", "c12-g0-num", "Trigger G0 (s)", "0.5", "10.0", "0.05", r12["parameters"]["base_cooldown_s"]),
+                    pair_html("c12-ttrig", "c12-ttrig-num", "T_trig (s)", "0.25", "8.0", "0.05", r12["parameters"]["trigger_interval_s"]),
+                    pair_html("c12-eps", "c12-eps-num", "eps (s)", "0.00", "1.00", "0.01", r12["parameters"]["grace_window_s"]),
+                ]
+            ),
+            f"{fmt_fixed(ex12['output']['total_DPS'], 0)} DPS",
+            (
+                f"{ex12['output']['n_S']}S + {ex12['output']['n_H']}H · spent {ex12['output']['spent']} · "
+                f"unspent {ex12['output']['unspent']}"
+            ),
+            (
+                "Unspent budget: 0. Current DPS 1,508. Aura B wins at this budget "
+                "(1,508 DPS with 0S + 4H). Strict/queued zero-drop needs 33.33% CDR; early-accept needs 25.0%."
+            ),
+            formula_preview_12(r12),
+            (
+                "<div class='actions'>"
+                "<button type='button' data-preset-card='12' data-preset-index='0'>Preset Budget=200</button>"
+                "<button type='button' data-preset-card='12' data-preset-index='1'>Preset Budget=400</button>"
+                "<button type='button' data-preset-card='12' data-preset-index='2'>Preset Trigger breakpoints</button>"
+                "</div>"
+            ),
+        ),
+        calculator_card(
+            "13",
+            "Card Packing Layout & Zero-Drift GIF Timing",
+            "".join(
+                [
+                    pair_html("c13-w", "c13-w-num", "Canvas width", "640", "3840", "1", canvas[0]),
+                    pair_html("c13-h", "c13-h-num", "Canvas height", "480", "2160", "1", canvas[1]),
+                    pair_html("c13-n", "c13-n-num", "Card count", "1", "30", "1", pack["input"]["N"]),
+                    pair_html("c13-margin", "c13-margin-num", "Margin", "0", "80", "1", pack["input"]["margin_px"]),
+                    pair_html("c13-gap", "c13-gap-num", "Gap", "0", "64", "1", pack["input"]["gutter_px"]),
+                    pair_html("c13-aspect", "c13-aspect-num", "Aspect ratio", "0.40", "1.20", "any", f"{aspect:.10f}"),
+                    pair_html("c13-fps", "c13-fps-num", "Target FPS", "10", "60", "1", gif["input"]["fps"]),
+                ]
+            ),
+            f"{fmt_fixed(pack['output']['utilization_canvas_pct'], 2)}%",
+            (
+                f"{pack['output']['cols']}×{pack['output']['rows']} · "
+                f"{fmt_fixed(pack['output']['card_w'], 2)} × {fmt_fixed(pack['output']['card_h'], 0)} px · "
+                f"[{','.join(str(item) for item in gif['output']['zero_drift_schedule_cs'])}]"
+            ),
+            (
+                f"{pack['output']['cols']}×{pack['output']['rows']} layout with {pack['output']['empty_slots']} empty slot{'s' if pack['output']['empty_slots'] != 1 else ''}, "
+                f"{fmt_fixed(pack['output']['utilization_canvas_pct'], 2)}% canvas utilization, cards "
+                f"{fmt_fixed(pack['output']['card_w'], 2)} × {fmt_fixed(pack['output']['card_h'], 0)} px. "
+                f"Zero-drift {gif['output']['fps_label']} FPS cadence: "
+                f"[{','.join(str(item) for item in gif['output']['zero_drift_schedule_cs'])}]."
+            ),
+            formula_preview_13(),
+            (
+                "<div class='actions'>"
+                "<button type='button' data-preset-card='13' data-preset-index='0'>Preset 1920×1080 / 12 cards / 24 FPS</button>"
+                "</div>"
+            ),
+        ),
+        calculator_card(
+            "14",
+            "Geometric vs. Damped Realm Tier Scaling",
+            "".join(
+                [
+                    pair_html("c14-k", "c14-k-num", "Tier k", "1", "10", "1", scale["output"]["tier"]),
+                    pair_html("c14-r", "c14-r-num", "Ratio r", "2", "6", "0.1", 3),
+                    pair_html("c14-s", "c14-s-num", "Sub-stage s", "1", "3", "1", scale["output"]["sub_stage"]),
+                ]
+            ),
+            fmt_fixed(geo, 0),
+            f"damped {fmt_fixed(damped, 2)} · {fmt_fixed(float(geo) / float(damped), 2)}×",
+            (
+                f"At tier {scale['output']['tier']}, geometric power is {fmt_fixed(float(geo) / float(damped), 2)}× "
+                f"the damped curve ({fmt_fixed(geo, 0)} vs {fmt_fixed(damped, 2)})."
+            ),
+            formula_preview_14(r14),
+            (
+                "<div class='actions'>"
+                "<button type='button' data-preset-card='14' data-preset-index='0'>Preset Tier 6, r=3</button>"
+                "<button type='button' data-preset-card='14' data-preset-index='1'>Preset Tier 10, r=5</button>"
+                "</div>"
+            ),
+        ),
+    ]
+    return (
+        '<section id="calculators" aria-labelledby="calculators-title">'
+        '<h2 id="calculators-title">Interactive Balance Calculators</h2>'
+        "<p class='sub'>Each card starts on a signed worked-example preset. Moving a slider switches the card to a client-side what-if preview. Constants and presets load from data/math_bundle.json.</p>"
+        "<p class='small' id='calculators-status'>Static verified preset values are shown below. Live sliders use the deferred calculator script.</p>"
+        f"<div class='calcgrid'>{''.join(cards)}</div>"
+        "</section>"
+    )
+
+
 def locate_progress(step: float, growth: float, width1: float) -> tuple[int, int, float]:
     remaining = float(step)
     tier = 1
@@ -362,11 +606,17 @@ code,.hash,pre{font-family:ui-monospace,monospace;font-size:12px;overflow-wrap:a
 .amber{background:#241e13;border:1px solid #a77b25} label{display:block;font-weight:650;margin:10px 0 4px}
 .key{font:12px ui-monospace,monospace;color:#fde68a;margin-left:6px}
 input,select,textarea{width:100%;background:#111827;color:#fff;border:1px solid #64748b;border-radius:8px;padding:9px}
+input[type=checkbox]{width:auto} input[type=range]{padding:0}
 svg{display:block;width:100%;height:auto;margin:8px 0} footer{border-top:1px solid var(--line);padding:18px 0 28px;color:var(--muted);font-size:13px}
 .headline{margin-top:6px;font-weight:650} .formula{margin:0 0 14px} .formula code{display:block;margin:8px 0}
 details.seal{margin:0 0 32px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
 details.seal summary{cursor:pointer;font-size:22px;font-weight:700} .hashlist{padding-left:18px} .hashlist .hash{display:inline}
-@media(max-width:850px){.grid3{grid-template-columns:1fr} table{font-size:12px}}
+.calcgrid{display:grid;gap:14px} .calc{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(220px,.85fr);gap:16px}
+.pair{display:grid;grid-template-columns:1fr 92px;gap:8px;align-items:center} .readout{font-variant-numeric:tabular-nums;font-weight:800;font-size:28px;line-height:1.15}
+.pill{display:inline-block;border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700} .pill.verified{background:#14532d;color:#bbf7d0}
+.pill.custom{background:#1e3a8a;color:#bfdbfe} .verdict{margin-top:10px;padding:10px;border-radius:9px;background:#0b1423;border:1px solid var(--line)}
+.formula-preview{display:block;margin-top:8px} .toggle{display:flex;gap:12px;flex-wrap:wrap;margin:8px 0} .toggle label{display:flex;gap:6px;align-items:center;font-weight:650}
+@media(max-width:850px){.grid3,.calc{grid-template-columns:1fr} table{font-size:12px}}
 @media(max-width:700px){
 .records table,.records thead,.records tbody,.records th,.records td,.records tr{display:block;width:100%}
 .records caption{display:block;width:auto;text-align:left}
@@ -677,6 +927,7 @@ def build_index(bundle: dict, public_key: str) -> str:
 <a href="./llms.txt">./llms.txt</a>
 <a href="./openapi.json">./openapi.json</a>
 <a href="./schemas/intake_schema.json">./schemas/intake_schema.json</a>
+<a href="./assets/calculators.js">./assets/calculators.js</a>
 </nav>
 </div></header>
 <main class="wrap">
@@ -697,6 +948,7 @@ def build_index(bundle: dict, public_key: str) -> str:
 </table>
 </div>
 </section>
+{calculators_html(rows)}
 <section aria-labelledby="charts-title">
 <h2 id="charts-title">Player questions</h2>
 <p class="sub">Static charts drawn from the signed formulas. They help explain the records and are not a second signature.</p>
@@ -768,6 +1020,7 @@ def build_index(bundle: dict, public_key: str) -> str:
 <script>
 {PAGE_JS}
 </script>
+<script defer src="./assets/calculators.js"></script>
 </body>
 </html>
 """
@@ -793,6 +1046,13 @@ def build_index(bundle: dict, public_key: str) -> str:
         raise SystemExit("generated index.html places charts before the signed records table")
     if b"<details" not in encoded or b"For Developers / Verify Digital Seal" not in encoded:
         raise SystemExit("generated index.html is missing the developer seal drawer")
+    calc_at = encoded.find(b'id="calculators"')
+    details_at = encoded.find(b"<details")
+    records_at = encoded.find(b'id="records"')
+    if calc_at == -1 or details_at == -1 or records_at == -1 or not (records_at < calc_at < details_at):
+        raise SystemExit("generated index.html must place calculators below records and above the developer drawer")
+    if b'<script defer src="./assets/calculators.js"></script>' not in encoded:
+        raise SystemExit("generated index.html is missing the deferred calculators.js script")
     return html_text
 
 
@@ -821,6 +1081,7 @@ def build_llms(bundle: dict) -> str:
         f"- Guide: {pages_link('llms.txt', 'llms.txt')}",
         f"- API description: {pages_link('openapi.json', 'openapi.json')}",
         f"- Intake schema: {pages_link('schemas/intake_schema.json', 'schemas/intake_schema.json')}",
+        f"- Calculator script: {pages_link('assets/calculators.js', 'assets/calculators.js')}",
         f"- Repository README: {pages_link('README.md', 'README.md')}",
         "",
         "GitHub Pages hosts these static GET files only. Every path in openapi.json maps to a real hosted file.",
@@ -884,6 +1145,7 @@ def build_llms(bundle: dict) -> str:
             "- How much faster can your abilities recharge? Stat allocation, haste cap & 2.0s cooldown floor. BASE_STAT = 109 and S_i = 109 + dS_i.",
             "- How often does your ability successfully activate? Trigger thresholds: minimum cooldown reduction so fast triggers never miss a cast.",
             "- The ASR LIVE 0.8.30 summary is static reference context outside the signed math bundle.",
+            "- Interactive Balance Calculators on the front page start from signed worked-example presets for records 11-14. Live what-if previews run in the browser from data/math_bundle.json.",
             "",
             "## Suggestion box",
             "",

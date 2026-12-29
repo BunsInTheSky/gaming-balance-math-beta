@@ -22,6 +22,7 @@ REQUIRED_OPENAPI_PATHS = (
     "/public-key.txt",
     "/llms.txt",
     "/schemas/intake_schema.json",
+    "/assets/calculators.js",
 )
 RECORD_IDS = ("11", "12", "13", "14")
 HEAD_BUDGET = 15000
@@ -148,7 +149,7 @@ def leading_slash_links(text: str) -> list[str]:
         if pattern in text:
             found.append(pattern)
     stripped = text.replace(PAGES_ORIGIN + "/", "").replace(PAGES_ORIGIN, "")
-    for match in re.finditer(r'(?<![A-Za-z0-9._-])/(?:data/math_bundle\.json|public-key\.txt|llms\.txt|openapi\.json|schemas/intake_schema\.json|api/)', stripped):
+    for match in re.finditer(r'(?<![A-Za-z0-9._-])/(?:data/math_bundle\.json|public-key\.txt|llms\.txt|openapi\.json|schemas/intake_schema\.json|assets/calculators\.js|api/)', stripped):
         found.append(match.group(0))
     return found
 
@@ -185,6 +186,14 @@ def check_3_head_records_and_links() -> bool:
     if b"<details" not in html or b"For Developers / Verify Digital Seal" not in html:
         print("FAIL: index.html is missing the For Developers / Verify Digital Seal drawer")
         ok = False
+    calc_at = html.find(b'id="calculators"')
+    details_at = html.find(b"<details")
+    if calc_at == -1 or details_at == -1 or not (records_at < calc_at < details_at):
+        print("FAIL: Interactive Balance Calculators must sit below the records summary and above the developer drawer")
+        ok = False
+    if b'<script defer src="./assets/calculators.js"></script>' not in html:
+        print("FAIL: index.html is missing deferred assets/calculators.js")
+        ok = False
     if b'rel="service-desc"' not in html or b'href="./openapi.json"' not in html:
         print("FAIL: index.html is missing link rel=service-desc for openapi.json")
         ok = False
@@ -202,6 +211,7 @@ def check_3_head_records_and_links() -> bool:
         "./llms.txt",
         "./openapi.json",
         "./schemas/intake_schema.json",
+        "./assets/calculators.js",
     )
     for link in required_rel:
         if link not in html_text:
@@ -485,6 +495,33 @@ def check_9_llms_verify_snippet() -> bool:
     return True
 
 
+def check_10_calculator_security_and_parity() -> bool:
+    script = ROOT / "assets" / "calculators.js"
+    if not script.is_file():
+        print("FAIL: assets/calculators.js is missing")
+        return False
+    text = script.read_text(encoding="utf-8")
+    ok = True
+    for banned in ("eval(", "new Function", ".innerHTML"):
+        if banned in text:
+            print(f"FAIL: assets/calculators.js contains banned token {banned!r}")
+            ok = False
+    node = subprocess.run(
+        ["node", str(ROOT / "scripts" / "test_calculators.js")],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    sys.stdout.write(node.stdout)
+    sys.stderr.write(node.stderr)
+    if node.returncode != 0:
+        print("FAIL: Node calculator preset parity gate failed")
+        ok = False
+    if ok:
+        print("PASS: check 10 calculator security and signed-preset parity")
+    return ok
+
+
 def main() -> int:
     checks = (
         check_1_generator,
@@ -496,6 +533,7 @@ def main() -> int:
         check_7_openapi_real_file_parity,
         check_8_headline_numbers,
         check_9_llms_verify_snippet,
+        check_10_calculator_security_and_parity,
     )
     results = [check() for check in checks]
     if all(results):

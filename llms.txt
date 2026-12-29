@@ -14,6 +14,7 @@ Version 3 seals the full PUBLIC_SAFE VERIFIED formulas, parameters, bounds, play
 - Guide: [llms.txt](https://bunsinthesky.github.io/gaming-balance-math-beta/llms.txt)
 - API description: [openapi.json](https://bunsinthesky.github.io/gaming-balance-math-beta/openapi.json)
 - Intake schema: [schemas/intake_schema.json](https://bunsinthesky.github.io/gaming-balance-math-beta/schemas/intake_schema.json)
+- Calculator script: [assets/calculators.js](https://bunsinthesky.github.io/gaming-balance-math-beta/assets/calculators.js)
 - Repository README: [README.md](https://bunsinthesky.github.io/gaming-balance-math-beta/README.md)
 
 GitHub Pages hosts these static GET files only. Every path in openapi.json maps to a real hosted file.
@@ -97,6 +98,7 @@ print("SIGNATURE VALID")
 - How much faster can your abilities recharge? Stat allocation, haste cap & 2.0s cooldown floor. BASE_STAT = 109 and S_i = 109 + dS_i.
 - How often does your ability successfully activate? Trigger thresholds: minimum cooldown reduction so fast triggers never miss a cast.
 - The ASR LIVE 0.8.30 summary is static reference context outside the signed math bundle.
+- Interactive Balance Calculators on the front page start from signed worked-example presets for records 11-14. Live what-if previews run in the browser from data/math_bundle.json.
 
 ## Suggestion box
 
