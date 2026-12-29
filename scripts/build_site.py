@@ -47,6 +47,14 @@ FORMULA_SCOPES = {
     "13": "Record 13 fixed-column card layout",
     "14": "Record 14 geometric tier power (see calculator for damped comparison)",
 }
+RECORD_13_SHEET_LEGEND = (
+    "Spreadsheet cells: B2=card_count, B3=canvas_w, B4=canvas_h, B5=margin_px, "
+    "B6=gap_px, B7 = 2/3 (width/height, not 1.5), B8=col_count. "
+    "Sanity check: preset 12 cards on 1920x1080 -> 77.43%."
+)
+SUGGESTION_PRIVACY_NOTE = (
+    "Do not include personal information (no names, emails, or private details)."
+)
 RECORD_SUBTITLES = {
     "12": "Trigger thresholds: minimum cooldown reduction so fast triggers never miss a cast.",
     "14": "Geometric vs. damped scaling: unbounded exponential jumps vs. curves that slow down at high tiers.",
@@ -159,10 +167,16 @@ def formula_cards_html(rows: list[dict]) -> str:
             f"<div class='ex'>{esc(glance_example(example))}</div>"
             for example in row.get("worked_examples", [])
         )
+        legend = (
+            f"<div class='meta'>{esc(RECORD_13_SHEET_LEGEND)}</div>"
+            if str(row["id"]) == "13"
+            else ""
+        )
         parts.append(
             "<article class='panel formula'>"
             f"<h3>Record {esc(row['id'])}: {esc(row['title'])}</h3>"
             f"<code>{esc(row['formula_expr'])}</code>"
+            f"{legend}"
             f"{examples}"
             f"<div class='meta'>Bounds: {esc(row['bounds'])}</div>"
             f"<div class='meta'>Tip: {esc(row['player_tip'])}</div>"
@@ -272,7 +286,13 @@ def calculator_card(
     formula: str,
     presets: str,
     extra: str = "",
+    formula_note: str = "",
 ) -> str:
+    note_html = (
+        f"<p class='small formula-legend' id='c{esc(record_id)}-legend'>{esc(formula_note)}</p>"
+        if formula_note
+        else ""
+    )
     return (
         f"<article class='panel calc' id='calc-{esc(record_id)}'>"
         "<div>"
@@ -292,9 +312,27 @@ def calculator_card(
         f"<button type='button' id='c{esc(record_id)}-copy'>Copy as Spreadsheet Formula</button>"
         "</div>"
         f"<p class='small formula-scope' id='c{esc(record_id)}-scope'>{esc(FORMULA_SCOPES[record_id])}</p>"
+        f"{note_html}"
         f"<code class='formula-preview' id='c{esc(record_id)}-formula'>{esc(formula)}</code>"
         "</div>"
         "</article>"
+    )
+
+
+def record_14_verified_html(row: dict) -> str:
+    examples = "".join(
+        f"<div class='ex'>{esc(glance_example(example))}</div>"
+        for example in row.get("worked_examples", [])
+    )
+    return (
+        "<section id='record-14-verified' class='panel formula' aria-labelledby='record-14-verified-title'>"
+        "<h2 id='record-14-verified-title'>Record 14 verified formula, bounds, and headline numbers</h2>"
+        "<p class='sub'>Static verified Record 14 details from the signed bundle. These stay readable in the main page text without JavaScript.</p>"
+        f"<p class='headline'>{esc(HEADLINES['14'])}</p>"
+        f"<code>{esc(row['formula_expr'])}</code>"
+        f"<div class='meta'>Bounds: {esc(row['bounds'])}</div>"
+        f"{examples}"
+        "</section>"
     )
 
 
@@ -412,7 +450,15 @@ def calculators_html(rows: list[dict]) -> str:
                     pair_html("c13-n", "c13-n-num", "Card count", "1", "30", "1", pack["input"]["N"]),
                     pair_html("c13-margin", "c13-margin-num", "Margin", "0", "80", "1", pack["input"]["margin_px"]),
                     pair_html("c13-gap", "c13-gap-num", "Gap", "0", "64", "1", pack["input"]["gutter_px"]),
-                    pair_html("c13-aspect", "c13-aspect-num", "Aspect ratio", "0.40", "1.20", "any", f"{aspect:.10f}"),
+                    pair_html(
+                        "c13-aspect",
+                        "c13-aspect-num",
+                        "Aspect ratio B7 = 2/3 (width/height, not 1.5)",
+                        "0.40",
+                        "1.20",
+                        "any",
+                        f"{aspect:.10f}",
+                    ),
                     pair_html("c13-fps", "c13-fps-num", "Target FPS", "10", "60", "1", gif["input"]["fps"]),
                 ]
             ),
@@ -435,6 +481,7 @@ def calculators_html(rows: list[dict]) -> str:
                 "<button type='button' data-preset-card='13' data-preset-index='0'>Preset 1920×1080 / 12 cards / 24 FPS</button>"
                 "</div>"
             ),
+            formula_note=RECORD_13_SHEET_LEGEND,
         ),
         calculator_card(
             "14",
@@ -682,7 +729,7 @@ details.seal summary{cursor:pointer;font-size:22px;font-weight:700} .hashlist{pa
 .pill{display:inline-block;border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700} .pill.verified{background:#14532d;color:#bbf7d0}
 .pill.custom{background:#1e3a8a;color:#bfdbfe} .pill.unverified{background:#334155;color:#e2e8f0} .pill.tamper{background:#7f1d1d;color:#fecaca}
 .verdict{margin-top:10px;padding:10px;border-radius:9px;background:#0b1423;border:1px solid var(--line)}
-.formula-preview{display:block;margin-top:8px} .toggle{display:flex;gap:12px;flex-wrap:wrap;margin:8px 0} .toggle label{display:flex;gap:6px;align-items:center;font-weight:650}
+.formula-preview{display:block;margin-top:8px} .formula-legend{margin-top:8px} .toggle{display:flex;gap:12px;flex-wrap:wrap;margin:8px 0} .toggle label{display:flex;gap:6px;align-items:center;font-weight:650}
 .static-ref,.subpanel{margin-top:14px;padding:12px;border:1px dashed #64748b;border-radius:10px;background:#0f172a}
 .static-ref h4,.subpanel h4{margin:0 0 6px;font-size:15px} .clamped{color:#fde68a;font-weight:700} .formula-scope{margin-top:8px}
 noscript .banner, .noscript-banner{display:block;margin:0 0 18px;padding:12px 14px;border-radius:10px;background:#1e293b;border:1px solid #64748b}
@@ -1084,6 +1131,7 @@ def build_index(bundle: dict, public_key: str) -> str:
 </div>
 <p class="small" id="bundle-source-note">On-page numbers are rendered from the signed data/math_bundle.json bundle. Verify the raw JSON file via the developer drawer or CLI.</p>
 </section>
+{record_14_verified_html(row_map(rows)["14"])}
 {calculators_html(rows)}
 <section aria-labelledby="charts-title">
 <h2 id="charts-title">Player questions</h2>
@@ -1109,6 +1157,7 @@ def build_index(bundle: dict, public_key: str) -> str:
 <section id="suggest" class="panel amber" aria-labelledby="suggest-title">
 <h2 id="suggest-title">Quarantined Suggestion Box</h2>
 <p>Submit a suggestion payload that matches <a href="./schemas/intake_schema.json">./schemas/intake_schema.json</a>. Accepted submissions stay <strong>QUARANTINED</strong> and unverified pending review. They are never auto-merged into Verified formulas.</p>
+<p class="small" id="suggest-privacy">{esc(SUGGESTION_PRIVACY_NOTE)}</p>
 <p class="small">Live intake: <code>POST {INTAKE_SUGGEST}</code>. Public config: <a href="./intake_config.json">./intake_config.json</a>. GitHub Pages still hosts the static site files. You can also copy the JSON and paste it into a new issue at https://github.com/BunsInTheSky/gaming-balance-math-beta/issues for quarantined review.</p>
 <label for="version">Bundle or game version <span class="key">version</span></label>
 <input id="version" maxlength="32" value="4.0.0">
@@ -1248,7 +1297,9 @@ def build_llms(bundle: dict) -> str:
         ),
         "13": (
             "Headline: 12 cards (6x2), 298.67 × 448 px, 77.43% canvas; zero-drift 24 FPS "
-            "[4, 4, 4, 4, 4, 5] hundredths of a second / centiseconds."
+            "[4, 4, 4, 4, 4, 5] hundredths of a second / centiseconds. "
+            "Spreadsheet B7 (aspect_r) = 2/3 (width/height, not 1.5). "
+            "Sanity check: preset 12 cards on 1920x1080 -> 77.43%."
         ),
         "14": (
             "Headline: Geometric 24,300 (Tier 6, r=3) vs. damped 9,318.09 at Tier 6; "
@@ -1310,6 +1361,7 @@ def build_llms(bundle: dict) -> str:
             f"Public intake config: {pages_link('intake_config.json', 'intake_config.json')}.",
             "A valid submission returns HTTP 201 with status QUARANTINED and a receipt_id. Invalid or empty payloads return HTTP 422. The Worker rate-limits to 10 submissions per hour per IP and returns HTTP 429 when that limit is reached.",
             "Accepted suggestions are quarantined and unverified pending review. They are never auto-merged into Verified formulas.",
+            SUGGESTION_PRIVACY_NOTE,
             "GitHub Pages remains read-only static hosting. The live POST endpoint is the separate intake Worker above. Copying the JSON into a repository issue is still available as a fallback for quarantined review.",
             "Browser callers from https://bunsinthesky.github.io are allowed by CORS. AI callers can POST the same JSON schema without a browser Origin header.",
             "",

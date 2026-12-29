@@ -34,6 +34,7 @@ function assert(condition, message) {
 assert(html.includes(SUGGEST_URL), "index.html wires the live suggest URL");
 assert(html.includes("QUARANTINED"), "index.html labels submissions as QUARANTINED");
 assert(html.includes("never auto-merged into Verified formulas"), "index.html says suggestions are never auto-merged");
+assert(html.includes("Do not include personal information (no names, emails, or private details)."), "index.html reminds submitters not to include personal information");
 assert(html.includes('id="submit-suggest"'), "index.html has a live submit button");
 assert(html.includes('id="suggest-result"'), "index.html has a suggestion receipt region");
 assert(!html.includes("no live POST endpoint"), "index.html no longer claims there is no live POST endpoint");

@@ -675,6 +675,27 @@ def check_13_fail_closed_html() -> bool:
     if "rendered from the signed data/math_bundle.json bundle" not in html:
         print("FAIL: index.html is missing the signed-bundle source note under the headline table")
         ok = False
+    if "B7 = 2/3 (width/height, not 1.5)" not in html:
+        print("FAIL: index.html is missing the Record 13 B7 width/height legend")
+        ok = False
+    if "preset 12 cards on 1920x1080 -&gt; 77.43%" not in html and "preset 12 cards on 1920x1080 -> 77.43%" not in html:
+        print("FAIL: index.html is missing the Record 13 spreadsheet sanity check")
+        ok = False
+    if "Do not include personal information (no names, emails, or private details)." not in html:
+        print("FAIL: index.html is missing the suggestion-box privacy reminder")
+        ok = False
+    bundle = json.loads((ROOT / "data" / "math_bundle.json").read_text(encoding="utf-8"))
+    record14 = next(row for row in bundle["snapshot"]["tables"]["verifications"] if str(row["id"]) == "14")
+    unescaped = html.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+    if record14["formula_expr"] not in unescaped:
+        print("FAIL: index.html is missing the verified Record 14 formula expression")
+        ok = False
+    if record14["bounds"] not in unescaped:
+        print("FAIL: index.html is missing the verified Record 14 bounds")
+        ok = False
+    if "Geometric 24,300 (Tier 6, r=3) vs. damped 9,318.09 at Tier 6; geometric 195,312,500 (Tier 10, r=5)" not in html:
+        print("FAIL: index.html is missing the Record 14 headline worked-example numbers")
+        ok = False
     for scope in (
         "Record 11 DPS formula (does not enforce 281-point budget cap)",
         "Record 12 selected-composition DPS (not optimal search)",
