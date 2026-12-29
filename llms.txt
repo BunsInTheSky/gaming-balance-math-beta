@@ -4,7 +4,7 @@
 
 Canonical public base URL: https://bunsinthesky.github.io/gaming-balance-math-beta/
 
-Version 3 seals the full PUBLIC_SAFE VERIFIED formulas, parameters, bounds, player tips, and worked examples for records 11-14.
+Version 4 seals the full PUBLIC_SAFE VERIFIED formulas, parameters, bounds, player tips, and worked examples for records 11-14.
 
 ## Files
 
@@ -24,7 +24,7 @@ GitHub Pages hosts these static GET files only. Every path in openapi.json maps 
 ### ID 11 — Stat allocation, haste cap, and cooldown floor
 
 - Player question: How much faster can your abilities recharge?
-- Headline: Peak DPS 367.69 (CD_eff = 3.564s, BASE_STAT = 109, dS_dmg = 128, dS_multi = 153). BASE_STAT = 109 and S_i = 109 + dS_i.
+- Headline: Peak DPS 367.69 (effective cooldown 3.564s, base stat 109, damage allocation 128, multi-hit allocation 153). BASE_STAT = 109 and S_i = 109 + dS_i.
 - Equation: BASE_STAT = 109; FREE_BUDGET = 281; total stats S_i = BASE_STAT + dS_i (where dS_dmg + dS_multi + dS_haste <= 281 are incremental allocations); c_haste = min(0.20, 0.001 * S_haste); cd_eff = max(0.5, cd_base) if cd_base < 2.0 else max(0.5, max(2.0, cd_base * (1 - c_haste - c_bonus))); D = 100 + S_dmg; E_H = 1 + 0.01 * S_multi; DPS_A = (D * E_H + 25 * E_H) / cd_eff
 - Bounds: Total stat S_i = 109 + dS_i (dS_i >= 0, sum dS_i <= 281). S_haste capped at 200 (20% haste reduction; dS_haste > 91 has 0 marginal value); abilities with cd_base < 2.0s are immune to haste and stay at max(0.5s, cd_base); negative haste/CDR is UNKNOWN (not modeled).
 - Player tip: Stop stacking haste at 200 stat (20% cap) or once your cooldown hits the 2.0s floor—put remaining points into damage and multi-hit instead.
@@ -35,7 +35,7 @@ GitHub Pages hosts these static GET files only. Every path in openapi.json maps 
 ### ID 12 — Units vs. team auras and ability trigger thresholds
 
 - Player question: How often does your ability successfully activate?
-- Headline: Budget 400 optimal 1,508 DPS (4 Heavy + Aura B); 200 optimal 620 DPS; zero-drop CDR 33.33% (strict/queued) / 25% (early-accept). Trigger thresholds are the minimum cooldown reduction so fast triggers never miss a cast. Early-accept fires when a trigger arrives within 0.25s of ready and resets the cooldown from trigger time t, so 25% CDR can reach zero-drop. Queued-until-ready buffers the trigger until the ability is ready and resets from ready, so it still needs 33.33% CDR to avoid backlog. Strict timing also needs 33.33% CDR.
+- Headline: Budget 400 optimal 1,508 DPS (4 Heavy + Aura B); 200 optimal 620 DPS; never-miss cooldown reduction 33.33% (strict timing / queued-until-ready) / 25% (early-accept grace window). Trigger thresholds are the minimum cooldown reduction so fast triggers never miss a cast. Early-accept fires when a trigger arrives within 0.25s of ready and resets the cooldown from trigger time t, so 25% CDR can reach zero-drop. Queued-until-ready buffers the trigger until the ability is ready and resets from ready, so it still needs 33.33% CDR to avoid backlog. Strict timing also needs 33.33% CDR.
 - Equation: total_DPS = (100 * n_S + 260 * n_H) * (1.30 if Aura_A else 1.0) * (1.45 if Aura_B else 1.0) subject to 32*n_S + 75*n_H + 60*Aura_A + 100*Aura_B <= B; strict / queued-until-ready zero-drop (resets from ready) requires G = G0*(1 - CDR) <= T_trig => CDR >= 1 - T_trig/G0 (33.3333% for G0=3.0s, T_trig=2.0s); grace early-accept (t >= ready - eps, resets from t) achieves 0% drop at G <= T_trig + eps => CDR >= 25.0% (eps=0.25s)
 - Bounds: Integer unit counts n_S, n_H >= 0 over tested budgets B in [100, 400]. Grace early-accept fires when a trigger arrives within eps=0.25s of ready and resets the cooldown from trigger time t (0% drop at CDR >= 25.0%); queued-until-ready buffers the trigger until ready and resets from ready (still needs CDR >= 33.333333...% to avoid queue backlog). Negative CDR is UNKNOWN (not modeled).
 - Player tip: At 200 budget, raw units beat Aura A (620 DPS with 1 small + 2 heavy, no aura; Aura A breaks even at 260 continuous budget). For a 3.0s skill triggered every 2.0s, exact strict zero-drop is 1/3 (33.333...%) CDR—grab 34% in games with integer CDR rounding.
@@ -47,10 +47,10 @@ GitHub Pages hosts these static GET files only. Every path in openapi.json maps 
 ### ID 13 — Card grid packing and GIF animation tick timing
 
 - Player question: How do card grids fit cleanly without animation drift?
-- Headline: 12 cards (6x2), 298.67 × 448 px, 77.43% canvas; zero-drift 24 FPS [4,4,4,4,4,5].
+- Headline: 12 cards (6x2), 298.67 × 448 px, 77.43% canvas; zero-drift 24 FPS [4, 4, 4, 4, 4, 5] hundredths of a second / centiseconds.
 - Equation: rows = ceil(N / cols); card_h = min(cell_h, 1.5 * cell_w); card_w = (2/3) * card_h; GIF centisecond tick d = round(100 / fps); zero-drift Bresenham schedule distributes exact p/q centiseconds across q frames
 - Bounds: Tested N in {4, 7, 11, 12, 30} on 1920x1080 and 1200x1600 canvases; GIF frame delays quantized to integer 10ms centiseconds.
-- Player tip: 24 FPS cannot divide 100 centiseconds evenly (4cs = 25 FPS), so alternate [4, 4, 5, 4, 4, 4] centisecond ticks over 6 frames for exact 0 ms loop drift.
+- Player tip: 24 FPS cannot divide 100 centiseconds evenly (4cs = 25 FPS), so alternate [4, 4, 4, 4, 4, 5] centisecond ticks over 6 frames for exact 0 ms loop drift.
 - verification_hash: 5a387b69e83d261906cd956ec18ef9ba06c666b43e9d68a16098b2ca2f470477
 - Worked example: 12 cards on 1920x1080 canvas: N=12, canvas=1920x1080, gutter_px=16, margin_px=24 -> N=12, canvas=1920x1080, cols=6, rows=2, empty_slots=0, card_w=298.6667, card_h=448.0, utilization_canvas_pct=77.4321, utilization_usable_pct=83.1114
 - Worked example: 24 FPS GIF centisecond schedule: fps=24 -> fps_label=24, ideal_cs=4.166667, tick_d_cs=4, fps_actual=25.0, drift_60s_ms=-2400.0, drift_pct=-4.0, zero_drift_schedule_cs=[4, 4, 4, 4, 4, 5], schedule_period_frames=6, schedule_sum_cs=25, schedule_mean_fps=24.0
@@ -58,8 +58,8 @@ GitHub Pages hosts these static GET files only. Every path in openapi.json maps 
 ### ID 14 — Geometric vs. damped sub-stage power scaling
 
 - Player question: How much stronger does each upgrade make you?
-- Headline: Geometric 24,300 (Tier 6, r=3) and 195,312,500 (Tier 10, r=5) vs. damped scaling. Geometric vs. damped scaling means unbounded exponential jumps vs. curves that slow down at high tiers. Tiers and sub-stages are 1-indexed: k >= 1 and s in {1, 2, 3}. Step t=150 maps to tier 6, sub-stage 2. Step t=350 maps to tier 10, sub-stage 1.
-- Equation: 1-indexed tiers k >= 1 over elapsed time T_{k-1} < t <= T_k with T_k = 20*(1.15^k - 1)/0.15 (T_0 = 0), and 1-indexed sub-stages s in {1, 2, 3} with s = ceil(3*(t - T_{k-1})/(T_k - T_{k-1})); P(1,1) = 100; geometric tier curve P_geo(k) = 100 * r^(k - 1); damped curve applies decaying per-tier multiplier so late-tier growth stays bounded
+- Headline: Geometric 24,300 (Tier 6, r=3) vs. damped 9,318.09 at Tier 6; geometric 195,312,500 (Tier 10, r=5). Geometric vs. damped scaling means unbounded exponential jumps vs. curves that slow down at high tiers. Tiers and sub-stages are 1-indexed: k >= 1 and s in {1, 2, 3}. Step t=150 maps to tier 6, sub-stage 2. Step t=350 maps to tier 10, sub-stage 1.
+- Equation: 1-indexed tiers k >= 1 over elapsed time T_{k-1} < t <= T_k with T_k = 20*(1.15^k - 1)/0.15 (T_0 = 0), and 1-indexed sub-stages s in {1, 2, 3} with s = ceil(3*(t - T_{k-1})/(T_k - T_{k-1})); P(1,1) = 100; geometric tier curve P_geo(k) = 100 * r^(k - 1); damped sub-stage curve P_damped(k, s) = 100 * exp(sum_{i=1}^{k-1} 3*alpha(i) + (s - 1)*alpha(k)) where alpha(i) = alpha_0 / (1 + d*(i - 1)), alpha_0 = 0.35, d = 0.12
 - Bounds: 1-indexed progression tiers k >= 1 (tested k in [1, 10]) with 3 sub-stages s in {1, 2, 3} per tier, anchor P(1,1) = 100, geometric ratio r in {3, 5}. Non-positive k or t <= 0 is UNKNOWN (not modeled).
 - Player tip: Pure geometric jumps (3x or 5x per tier) explode into runaway power cliffs by late game, while damped sub-stage scaling keeps every upgrade meaningful without invalidating earlier gear overnight.
 - verification_hash: ffde007623e30b1cb42734990aa414abf2335148021c7376201d6c239a227e3a
@@ -104,9 +104,11 @@ print("SIGNATURE VALID")
 
 The human page has a Copy-Paste JSON Builder (Static Beta) whose fields match [schemas/intake_schema.json](https://bunsinthesky.github.io/gaming-balance-math-beta/schemas/intake_schema.json):
 
-- version (required): ^[A-Za-z0-9._-]{1,32}$
-- entry_id (optional string): "11", "12", "13", or "14"
-- input, expected, observed (required, max 160): math punctuation %, :, and / are allowed here only
-- test_ref (required string, maximum 120 characters): safe relative reference without .., //, ://, %, or :
+- version (required string): minLength: 1, maxLength: 32, allowed pattern ^[A-Za-z0-9._-]{1,32}$. Forbidden sequences: .., //, ://, \, <>, %2e, %2f, CR/LF.
+- entry_id (optional string): allowed values "11", "12", "13", or "14". No minLength or maxLength. Forbidden sequences: .., //, ://, \, <>, %2e, %2f, CR/LF.
+- input (required string): minLength: 1, maxLength: 160, allowed pattern ^[^\\<>\r\n]{1,160}$. Forbidden sequences: .., //, ://, \, <>, %2e, %2f, CR/LF. Math punctuation %, :, and / are allowed here.
+- expected (required string): minLength: 1, maxLength: 160, allowed pattern ^[^\\<>\r\n]{1,160}$. Forbidden sequences: .., //, ://, \, <>, %2e, %2f, CR/LF. Math punctuation %, :, and / are allowed here.
+- observed (required string): minLength: 1, maxLength: 160, allowed pattern ^[^\\<>\r\n]{1,160}$. Forbidden sequences: .., //, ://, \, <>, %2e, %2f, CR/LF. Math punctuation %, :, and / are allowed here.
+- test_ref (required string): minLength: 1, maxLength: 120, allowed pattern ^[A-Za-z0-9._/-]{1,120}$. Forbidden sequences: .., //, ://, \, <>, %2e, %2f, CR/LF, and also % or :.
 
 GitHub Pages is read-only static hosting, so there is no live POST endpoint. Copy the JSON and paste it into a repository issue for quarantined review.
