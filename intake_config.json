@@ -1,0 +1,21 @@
+{
+  "title": "Gaming & Balance Math Beta quarantined suggestion intake",
+  "pages_origin": "https://bunsinthesky.github.io",
+  "site": "https://bunsinthesky.github.io/gaming-balance-math-beta/",
+  "schema": "https://bunsinthesky.github.io/gaming-balance-math-beta/schemas/intake_schema.json",
+  "health": {
+    "method": "GET",
+    "url": "https://gaming-balance-math-beta-intake.gaming-balance-math-beta.workers.dev/api/health"
+  },
+  "suggest": {
+    "method": "POST",
+    "url": "https://gaming-balance-math-beta-intake.gaming-balance-math-beta.workers.dev/api/suggest",
+    "content_type": "application/json",
+    "success_status": 201,
+    "success_body_status": "QUARANTINED",
+    "invalid_status": 422,
+    "rate_limit_status": 429,
+    "rate_limit": "10 submissions per hour per IP"
+  },
+  "review": "Accepted submissions are quarantined and unverified pending review. They are never auto-merged into Verified formulas."
+}

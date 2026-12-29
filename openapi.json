@@ -3,7 +3,7 @@
   "info": {
     "title": "Verified Gaming & Balance Math Beta",
     "version": "4.0.0-beta",
-    "description": "Read-only signed gaming and balance math for GitHub Pages. Every path is a static GET file hosted on this site."
+    "description": "Read-only signed gaming and balance math for GitHub Pages. Every path is a static GET file hosted on this site. Live quarantined suggestion intake is a separate Worker documented in intake_config.json and llms.txt; accepted submissions stay QUARANTINED and are never auto-merged into Verified formulas."
   },
   "servers": [
     {
@@ -105,10 +105,10 @@
     "/schemas/intake_schema.json": {
       "get": {
         "operationId": "getIntakeSchema",
-        "summary": "Get the static suggestion-box intake schema",
+        "summary": "Get the quarantined suggestion-box intake schema",
         "responses": {
           "200": {
-            "description": "JSON Schema draft 2020-12 for copy-paste suggestion payloads",
+            "description": "JSON Schema draft 2020-12 for quarantined suggestion payloads",
             "content": {
               "application/schema+json": {
                 "schema": {
@@ -131,6 +131,24 @@
               "text/markdown": {
                 "schema": {
                   "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/intake_config.json": {
+      "get": {
+        "operationId": "getIntakeConfig",
+        "summary": "Get the public live intake Worker configuration",
+        "responses": {
+          "200": {
+            "description": "Public URLs and quarantine rules for the live suggestion intake Worker",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
                 }
               }
             }

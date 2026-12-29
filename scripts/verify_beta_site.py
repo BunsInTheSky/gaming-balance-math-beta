@@ -22,8 +22,11 @@ REQUIRED_OPENAPI_PATHS = (
     "/public-key.txt",
     "/llms.txt",
     "/schemas/intake_schema.json",
+    "/intake_config.json",
     "/assets/calculators.js",
 )
+INTAKE_SUGGEST = "https://gaming-balance-math-beta-intake.gaming-balance-math-beta.workers.dev/api/suggest"
+INTAKE_HEALTH = "https://gaming-balance-math-beta-intake.gaming-balance-math-beta.workers.dev/api/health"
 RECORD_IDS = ("11", "12", "13", "14")
 HEAD_BUDGET = 15000
 HEADLINE_NUMBERS = ("367.69", "1,508", "77.43%", "24,300", "9,318.09")
@@ -222,6 +225,7 @@ def check_3_head_records_and_links() -> bool:
         "./llms.txt",
         "./openapi.json",
         "./schemas/intake_schema.json",
+        "./intake_config.json",
         "./assets/calculators.js",
     )
     for link in required_rel:
@@ -685,6 +689,65 @@ def check_13_fail_closed_html() -> bool:
     return ok
 
 
+def check_14_live_suggestion_box() -> bool:
+    html = (ROOT / "index.html").read_text(encoding="utf-8")
+    llms = (ROOT / "llms.txt").read_text(encoding="utf-8")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    schema = json.loads((ROOT / "schemas" / "intake_schema.json").read_text(encoding="utf-8"))
+    config_path = ROOT / "intake_config.json"
+    ok = True
+    if not config_path.is_file():
+        print("FAIL: intake_config.json is missing")
+        return False
+    try:
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        print(f"FAIL: intake_config.json is not valid JSON: {exc}")
+        return False
+    for name, text in (("index.html", html), ("llms.txt", llms), ("README.md", readme)):
+        if INTAKE_SUGGEST not in text:
+            print(f"FAIL: {name} does not document the live suggest URL")
+            ok = False
+        if "no live POST endpoint" in text:
+            print(f"FAIL: {name} still claims there is no live POST endpoint")
+            ok = False
+        if "QUARANTINED" not in text:
+            print(f"FAIL: {name} does not label submissions as QUARANTINED")
+            ok = False
+        if "never auto-merged into Verified formulas" not in text:
+            print(f"FAIL: {name} does not say suggestions are never auto-merged into Verified formulas")
+            ok = False
+    if INTAKE_HEALTH not in llms or INTAKE_HEALTH not in readme:
+        print("FAIL: llms.txt or README.md is missing the live health-check URL")
+        ok = False
+    if INTAKE_SUGGEST not in str(schema.get("description", "")):
+        print("FAIL: intake schema description is missing the live suggest URL")
+        ok = False
+    if config.get("suggest", {}).get("url") != INTAKE_SUGGEST:
+        print("FAIL: intake_config.json suggest.url is not the live Worker endpoint")
+        ok = False
+    if config.get("health", {}).get("url") != INTAKE_HEALTH:
+        print("FAIL: intake_config.json health.url is not the live Worker health endpoint")
+        ok = False
+    if 'id="submit-suggest"' not in html or 'id="suggest-result"' not in html:
+        print("FAIL: index.html is missing the live suggestion submit controls")
+        ok = False
+    node = subprocess.run(
+        ["node", str(ROOT / "scripts" / "test_suggestion_box.js")],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    sys.stdout.write(node.stdout)
+    sys.stderr.write(node.stderr)
+    if node.returncode != 0:
+        print("FAIL: Node suggestion box gate failed")
+        ok = False
+    if ok:
+        print("PASS: check 14 live quarantined suggestion box wiring")
+    return ok
+
+
 def main() -> int:
     checks = (
         check_1_generator,
@@ -700,6 +763,7 @@ def main() -> int:
         check_11_let_identifier_safety,
         check_12_llms_schema_parity,
         check_13_fail_closed_html,
+        check_14_live_suggestion_box,
     )
     results = [check() for check in checks]
     if all(results):

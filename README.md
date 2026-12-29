@@ -21,11 +21,24 @@ Headline gameplay numbers:
 - `public-key.txt` — Ed25519 public key in PEM format
 - `data/math_bundle.json` — the signed math bundle
 - `assets/calculators.js` — deferred client-side calculators that load constants and presets from the signed bundle
-- `schemas/intake_schema.json` — draft 2020-12 schema for the static suggestion-box payload
+- `schemas/intake_schema.json` — draft 2020-12 schema for quarantined suggestion-box payloads
+- `intake_config.json` — public live intake Worker URLs, status codes, and quarantine rules
 - `scripts/build_site.py` — deterministic generator for `index.html` and `llms.txt`
 - `scripts/test_calculators.js` — Node preset-parity and calculator security gate
+- `scripts/test_suggestion_box.js` — Node gate for the live quarantined suggestion flow
 
 Hosting these static files lets visitors read the pages and check the signature independently. GitHub Pages serves the static files only. Every path in `openapi.json` is a real static GET file.
+
+## Quarantined suggestion intake
+
+The public site can submit suggestions to the live intake Worker. Accepted payloads stay quarantined and unverified pending review. They are never auto-merged into Verified formulas.
+
+- Health check: `GET https://gaming-balance-math-beta-intake.gaming-balance-math-beta.workers.dev/api/health`
+- Suggestion intake: `POST https://gaming-balance-math-beta-intake.gaming-balance-math-beta.workers.dev/api/suggest`
+- Schema: `schemas/intake_schema.json`
+- Config: `intake_config.json`
+
+Send `Content-Type: application/json` with the schema fields. A valid payload returns HTTP `201` with `status: "QUARANTINED"` and a `receipt_id`. Invalid or empty payloads return HTTP `422`. The Worker rate-limits to 10 submissions per hour per IP and returns HTTP `429` when that limit is reached. Browser submissions from `https://bunsinthesky.github.io` are allowed by CORS.
 
 ## Rebuild and check generated pages
 
@@ -83,6 +96,7 @@ The empty `.nojekyll` file tells GitHub Pages to serve these files directly with
 python3 -m pip install cryptography
 python3 scripts/build_site.py --check
 node scripts/test_calculators.js
+node scripts/test_suggestion_box.js
 python3 scripts/verify_beta_site.py
 ```
 

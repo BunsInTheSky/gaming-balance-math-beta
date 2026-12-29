@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://bunsinthesky.github.io/gaming-balance-math-beta/schemas/intake_schema.json",
-  "title": "Static suggestion-box intake payload",
-  "description": "Quarantined copy-paste payload for the static beta suggestion box. Math punctuation is allowed only in input, expected, and observed.",
+  "title": "Quarantined suggestion-box intake payload",
+  "description": "Quarantined payload for the live suggestion box. POST this object as JSON to https://gaming-balance-math-beta-intake.gaming-balance-math-beta.workers.dev/api/suggest. Accepted submissions return status QUARANTINED and stay unverified pending review; they are never auto-merged into Verified formulas. Math punctuation is allowed only in input, expected, and observed.",
   "type": "object",
   "additionalProperties": false,
   "required": [
