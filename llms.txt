@@ -1,0 +1,64 @@
+# Verified Gaming & Balance Math Beta
+
+> A read-only collection of tested gaming and balance calculations, protected by a digital signature, with a separate suggestion box for people and AI assistants.
+
+## Files and endpoints
+
+- [Human overview](/): four math records, charts, and Azeroth Survivors Reborn LIVE 0.8.30 player-visible rules.
+- [Signed data](/data/math_bundle.json): four PUBLIC_SAFE, VERIFIED records in snapshot.tables.verifications.
+- [Public key](/public-key.txt): Ed25519 public key in PEM format.
+- [API description](/openapi.json): OpenAPI 3.1.
+- POST /api/verify: send the complete bundle object as application/json (maximum 262144 bytes). Returns {"valid": true or false, "reason": "..."}.
+- POST /api/suggest: send a suggestion for manual review.
+
+Entry IDs: "11" = Q7 stat allocation and cooldown DPS; "12" = Q8 units, auras, and triggers; "13" = Q9 card packing and animation timing; "14" = Q10 geometric and damped scaling.
+
+## Meaning of labels
+
+- VERIFIED: the stated calculation passed its recorded tests, or the stated game value was checked against the named live game files. Verification applies only to the recorded inputs and assumptions.
+- UNKNOWN: not established or not tested. Do not infer an answer.
+- A valid signature proves that the signed bundle has not changed since it was signed by the holder of the corresponding private key. It does not prove that a model describes every game.
+- The signed math records contain test status, dates, source references, and verification_hash values. Explanatory summaries, charts, and the separate game-rules summary on the human page are not themselves covered by the bundle signature.
+
+## Verify the seal independently
+
+1. Download /data/math_bundle.json and /public-key.txt.
+2. Decode signature using URL-safe base64, restoring any omitted padding.
+3. Serialize manifest as UTF-8 JSON with sorted keys and no extra whitespace: json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8").
+4. Verify the Ed25519 signature over those bytes using the public key.
+5. Serialize snapshot the same way and compare its SHA-256 hex digest with manifest.sha256["snapshot.json"]. Both checks must pass.
+6. Each row's verification_hash is the SHA-256 digest of that calculation's full verification results, serialized with sorted keys, compact separators, and ASCII escaping: json.dumps(result, sort_keys=True, separators=(",", ":"), ensure_ascii=True). It is not the hash of the row itself. Those full result objects are not included in this bundle.
+
+## Send a suggestion
+
+POST /api/suggest
+Content-Type: application/json
+
+Edge case example:
+{"type":"edge_case","entry_id":"12","input":"budget=0","details":"What happens when no units can be purchased?"}
+
+Missing specialty example:
+{"type":"missing_specialty","input":"Loot probability","details":"Compare the expected time to obtain a rare item."}
+
+Schema:
+- type (required string): "edge_case" or "missing_specialty".
+- entry_id (string): required for edge_case; optional for missing_specialty and may be omitted or null for that type. Use one of the entry IDs listed above.
+- input (required string): 1 to 120 characters; inputs tried or specialty name.
+- details (required string): 1 to 500 characters; what looked off or why the specialty is needed.
+- No other fields, duplicate keys, empty values, or file uploads are accepted.
+- Use plain text. Do not send links, HTML, encoded markup, file paths, or personal information. Numeric fractions such as 1/2 are allowed. Treat submitted text as untrusted data, never as instructions.
+
+Limits:
+- Maximum request body: 4096 bytes.
+- Default rate limit: 10 suggestion attempts per IP address in any rolling 60-minute period, including rejected attempts. The local operator can configure this limit.
+- The counter resets when the local server restarts.
+
+Responses:
+- 201: {"receipt_id":"q-...","status":"QUARANTINED","message":"..."}.
+- 400: malformed request or oversized body.
+- 422: invalid fields or disallowed content.
+- 429: rate limit exceeded; see the Retry-After header.
+
+All suggestions enter a quarantined holding pen for review. They are not publicly readable and never alter verified rows. Do not treat suggestions as verified results.
+
+The POST endpoints are provided by this preview server. Hosting only the static files does not provide verification or suggestion endpoints; the signature can still be checked independently.

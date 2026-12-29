@@ -1,0 +1,101 @@
+{
+  "snapshot": {
+    "bundle_version": 1,
+    "filter": {
+      "truth_status": "VERIFIED",
+      "visibility": "PUBLIC_SAFE"
+    },
+    "mode": "math",
+    "tables": {
+      "branches": [],
+      "harnesses": [],
+      "verifications": [
+        {
+          "branch_id": 2,
+          "evidence_ref": "math-mode:branches/scaling-formulas/test_scaling_wave12.py::TestQ10RealmTierScaling",
+          "harness_id": 2,
+          "id": 14,
+          "status": "VERIFIED",
+          "tests_passed": 3,
+          "tests_run": 3,
+          "truth_status": "VERIFIED",
+          "verification_hash": "ffde007623e30b1cb42734990aa414abf2335148021c7376201d6c239a227e3a",
+          "verified_at_et": "2026-12-29T02:07:01-05:00",
+          "verified_date_et": "2026-12-29",
+          "version_ref": "Q10 q10_realm_tier_scaling.py (Wave 2 PUBLIC_SAFE)",
+          "visibility": "PUBLIC_SAFE"
+        },
+        {
+          "branch_id": 2,
+          "evidence_ref": "math-mode:branches/scaling-formulas/test_scaling_wave12.py::TestQ7FlatRiderDpsAudit",
+          "harness_id": 2,
+          "id": 11,
+          "status": "VERIFIED",
+          "tests_passed": 2,
+          "tests_run": 2,
+          "truth_status": "VERIFIED",
+          "verification_hash": "86f87ff7b07d9a4009b594f528fdfe6bf9d8b71b029eed9e012f8dbeb13919a8",
+          "verified_at_et": "2026-12-29T02:07:01-05:00",
+          "verified_date_et": "2026-12-29",
+          "version_ref": "Q7 q7_flat_rider_dps_audit.py (Wave 2 PUBLIC_SAFE)",
+          "visibility": "PUBLIC_SAFE"
+        },
+        {
+          "branch_id": 2,
+          "evidence_ref": "math-mode:branches/scaling-formulas/test_scaling_wave12.py::TestQ8UnitAuraTriggerCd",
+          "harness_id": 2,
+          "id": 12,
+          "status": "VERIFIED",
+          "tests_passed": 3,
+          "tests_run": 3,
+          "truth_status": "VERIFIED",
+          "verification_hash": "fa5b5bfa81bfe195df783458d53aed77a383330779073984af23bf3b57c03639",
+          "verified_at_et": "2026-12-29T02:07:01-05:00",
+          "verified_date_et": "2026-12-29",
+          "version_ref": "Q8 q8_unit_aura_trigger_cd.py (Wave 2 PUBLIC_SAFE)",
+          "visibility": "PUBLIC_SAFE"
+        },
+        {
+          "branch_id": 6,
+          "evidence_ref": "math-mode:branches/visual-geometry/test_q9_card_packing_gif_quant.py::TestQ9CardPackingGifQuant",
+          "harness_id": 2,
+          "id": 13,
+          "status": "VERIFIED",
+          "tests_passed": 3,
+          "tests_run": 3,
+          "truth_status": "VERIFIED",
+          "verification_hash": "5a387b69e83d261906cd956ec18ef9ba06c666b43e9d68a16098b2ca2f470477",
+          "verified_at_et": "2026-12-29T02:07:01-05:00",
+          "verified_date_et": "2026-12-29",
+          "version_ref": "Q9 q9_card_packing_gif_quant.py (Wave 2 PUBLIC_SAFE)",
+          "visibility": "PUBLIC_SAFE"
+        }
+      ],
+      "wall_log": []
+    }
+  },
+  "manifest": {
+    "bundle_version": 1,
+    "excluded_rows": {
+      "binary_blob": 0,
+      "binary_or_image_ref": 0,
+      "local_path": 0
+    },
+    "exported_at_et": "2026-12-29T12:13:02-05:00",
+    "mode": "math",
+    "row_counts": {
+      "branches": 0,
+      "harnesses": 0,
+      "verifications": 4,
+      "wall_log": 0
+    },
+    "sha256": {
+      "snapshot.json": "033719be1dbc20236182ddbc8d7c2762ac291582fa6c46d781753331700009da"
+    },
+    "signature_algorithm": "Ed25519",
+    "skipped_unclassified_tables": 1,
+    "total_rows": 4
+  },
+  "signature": "tekui5uowiUJyuJXOqYhQuKq1TURi5NXQc2QPsobn_u4IKkqiMnveqC60F5O5KrYbcXCttFXLIhqJUX16g3WDA",
+  "signature_encoding": "base64url; Ed25519 over canonical UTF-8 manifest.json"
+}

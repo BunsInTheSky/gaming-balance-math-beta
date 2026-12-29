@@ -1,0 +1,418 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Verified Gaming & Balance Math Beta",
+    "version": "1.0.0-beta",
+    "description": "Read-only signed gaming and balance math, with a separate quarantined suggestion box. Suggestions never alter verified data."
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "paths": {
+    "/data/math_bundle.json": {
+      "get": {
+        "operationId": "getMathBundle",
+        "summary": "Get the signed public math bundle",
+        "responses": {
+          "200": {
+            "description": "Signed bundle",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Bundle"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/public-key.txt": {
+      "get": {
+        "operationId": "getPublicKey",
+        "summary": "Get the Ed25519 public verification key",
+        "responses": {
+          "200": {
+            "description": "PEM-encoded public key",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/verify": {
+      "post": {
+        "operationId": "verifyBundle",
+        "summary": "Verify a signed bundle",
+        "description": "Checks the Ed25519 signature and snapshot digest. Maximum request body: 262144 bytes.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Bundle"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Verification result, including when the signature is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Verification"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or oversized body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Verification"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden origin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Verification"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/suggest": {
+      "post": {
+        "operationId": "submitSuggestion",
+        "summary": "Send a suggestion to the quarantined holding pen",
+        "description": "Maximum body 4096 bytes. Plain text only; no links, markup, encoded text, file paths, uploads, or personal information. All submissions, including rejected attempts, count toward the default limit of 10 per IP per rolling hour.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/EdgeCase"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MissingSpecialty"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Saved for review; verified data unchanged.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or body exceeds the size limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Request is not from the permitted local origin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid or disallowed fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until another attempt is allowed.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Bundle": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "snapshot",
+          "manifest",
+          "signature",
+          "signature_encoding"
+        ],
+        "properties": {
+          "snapshot": {
+            "type": "object",
+            "required": [
+              "bundle_version",
+              "filter",
+              "tables"
+            ],
+            "properties": {
+              "bundle_version": {
+                "type": "integer"
+              },
+              "filter": {
+                "type": "object"
+              },
+              "tables": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Record"
+                  }
+                }
+              }
+            }
+          },
+          "manifest": {
+            "type": "object",
+            "description": "Ed25519 signs the canonical UTF-8 JSON of this object: sorted keys, no extra whitespace.",
+            "required": [
+              "sha256",
+              "signature_algorithm"
+            ],
+            "properties": {
+              "signature_algorithm": {
+                "const": "Ed25519"
+              },
+              "sha256": {
+                "type": "object",
+                "required": [
+                  "snapshot.json"
+                ],
+                "properties": {
+                  "snapshot.json": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  }
+                }
+              }
+            }
+          },
+          "signature": {
+            "type": "string",
+            "description": "Unpadded base64url Ed25519 signature."
+          },
+          "signature_encoding": {
+            "const": "base64url; Ed25519 over canonical UTF-8 manifest.json"
+          }
+        }
+      },
+      "Record": {
+        "type": "object",
+        "description": "Public verification record.",
+        "required": [
+          "id",
+          "visibility",
+          "truth_status",
+          "verification_hash"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "visibility": {
+            "const": "PUBLIC_SAFE"
+          },
+          "truth_status": {
+            "const": "VERIFIED"
+          },
+          "verification_hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "verified_date_et": {
+            "type": "string",
+            "format": "date"
+          },
+          "tests_run": {
+            "type": "integer"
+          },
+          "tests_passed": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": true
+      },
+      "Verification": {
+        "type": "object",
+        "required": [
+          "valid",
+          "reason"
+        ],
+        "properties": {
+          "valid": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "EdgeCase": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "entry_id",
+          "input",
+          "details"
+        ],
+        "properties": {
+          "type": {
+            "const": "edge_case"
+          },
+          "entry_id": {
+            "type": "string",
+            "enum": [
+              "11",
+              "12",
+              "13",
+              "14"
+            ],
+            "description": "Published verified entry ID."
+          },
+          "input": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "\\S",
+            "description": "Inputs tried. Plain text only."
+          },
+          "details": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "pattern": "\\S",
+            "description": "What looked off. Plain text only."
+          }
+        }
+      },
+      "MissingSpecialty": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "input",
+          "details"
+        ],
+        "properties": {
+          "type": {
+            "const": "missing_specialty"
+          },
+          "entry_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "11",
+              "12",
+              "13",
+              "14",
+              null
+            ]
+          },
+          "input": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "\\S",
+            "description": "Requested specialty name. Plain text only."
+          },
+          "details": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "pattern": "\\S",
+            "description": "Why the specialty is needed. Plain text only."
+          }
+        }
+      },
+      "Receipt": {
+        "type": "object",
+        "required": [
+          "receipt_id",
+          "status",
+          "message"
+        ],
+        "properties": {
+          "receipt_id": {
+            "type": "string"
+          },
+          "status": {
+            "const": "QUARANTINED"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}
