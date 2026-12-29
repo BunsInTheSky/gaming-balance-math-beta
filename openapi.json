@@ -7,11 +7,12 @@
   },
   "servers": [
     {
-      "url": "/"
+      "url": "https://bunsinthesky.github.io/gaming-balance-math-beta/",
+      "description": "Canonical public GitHub Pages base URL. Relative ./ paths also work from the site root."
     }
   ],
   "paths": {
-    "/data/math_bundle.json": {
+    "./data/math_bundle.json": {
       "get": {
         "operationId": "getMathBundle",
         "summary": "Get the signed public math bundle",
@@ -29,7 +30,7 @@
         }
       }
     },
-    "/public-key.txt": {
+    "./public-key.txt": {
       "get": {
         "operationId": "getPublicKey",
         "summary": "Get the Ed25519 public verification key",
@@ -47,7 +48,7 @@
         }
       }
     },
-    "/api/verify": {
+    "./api/verify": {
       "post": {
         "operationId": "verifyBundle",
         "summary": "Verify a signed bundle",
@@ -96,7 +97,7 @@
         }
       }
     },
-    "/api/suggest": {
+    "./api/suggest": {
       "post": {
         "operationId": "submitSuggestion",
         "summary": "Send a suggestion to the quarantined holding pen",

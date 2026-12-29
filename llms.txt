@@ -1,17 +1,33 @@
 # Verified Gaming & Balance Math Beta
 
-> A read-only collection of tested gaming and balance calculations, protected by a digital signature, with a separate suggestion box for people and AI assistants.
+> This site covers verified gaming and balance math protected by a cryptographic seal, with community suggestions kept in a separate quarantined box.
+
+Canonical public base URL: https://bunsinthesky.github.io/gaming-balance-math-beta/
+
+Version 1 seals the verification hashes in data/math_bundle.json. Explanatory charts and summaries are static reference context. Full signed formula parameters are planned for a follow-up release.
 
 ## Files and endpoints
 
-- [Human overview](/): four math records, charts, and Azeroth Survivors Reborn LIVE 0.8.30 player-visible rules.
-- [Signed data](/data/math_bundle.json): four PUBLIC_SAFE, VERIFIED records in snapshot.tables.verifications.
-- [Public key](/public-key.txt): Ed25519 public key in PEM format.
-- [API description](/openapi.json): OpenAPI 3.1.
-- POST /api/verify: send the complete bundle object as application/json (maximum 262144 bytes). Returns {"valid": true or false, "reason": "..."}.
-- POST /api/suggest: send a suggestion for manual review.
+Use these relative paths from the site root, or the full GitHub Pages URLs:
 
-Entry IDs: "11" = Q7 stat allocation and cooldown DPS; "12" = Q8 units, auras, and triggers; "13" = Q9 card packing and animation timing; "14" = Q10 geometric and damped scaling.
+- Human overview: ./ or https://bunsinthesky.github.io/gaming-balance-math-beta/
+- Signed data: ./data/math_bundle.json or https://bunsinthesky.github.io/gaming-balance-math-beta/data/math_bundle.json
+- Public key: ./public-key.txt or https://bunsinthesky.github.io/gaming-balance-math-beta/public-key.txt
+- Guide for people and AI assistants: ./llms.txt or https://bunsinthesky.github.io/gaming-balance-math-beta/llms.txt
+- API description: ./openapi.json or https://bunsinthesky.github.io/gaming-balance-math-beta/openapi.json
+- POST ./api/verify: send the complete bundle object as application/json (maximum 262144 bytes). Returns {"valid": true or false, "reason": "..."}.
+- POST ./api/suggest: send a suggestion for manual review.
+
+The POST endpoints belong to a separate preview server. GitHub Pages hosts the static files only. The signature can still be checked independently.
+
+## Verified records
+
+These IDs and hashes are copied from snapshot.tables.verifications in the signed bundle:
+
+- ID 11 — Stat allocation and cooldown DPS — verification_hash 86f87ff7b07d9a4009b594f528fdfe6bf9d8b71b029eed9e012f8dbeb13919a8
+- ID 12 — Units, auras, and trigger thresholds — verification_hash fa5b5bfa81bfe195df783458d53aed77a383330779073984af23bf3b57c03639
+- ID 13 — Card layout and animation timing — verification_hash 5a387b69e83d261906cd956ec18ef9ba06c666b43e9d68a16098b2ca2f470477
+- ID 14 — Geometric vs. damped scaling — verification_hash ffde007623e30b1cb42734990aa414abf2335148021c7376201d6c239a227e3a
 
 ## Meaning of labels
 
@@ -22,16 +38,25 @@ Entry IDs: "11" = Q7 stat allocation and cooldown DPS; "12" = Q8 units, auras, a
 
 ## Verify the seal independently
 
-1. Download /data/math_bundle.json and /public-key.txt.
+1. Download ./data/math_bundle.json and ./public-key.txt, or the full Pages URLs listed above.
 2. Decode signature using URL-safe base64, restoring any omitted padding.
 3. Serialize manifest as UTF-8 JSON with sorted keys and no extra whitespace: json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8").
 4. Verify the Ed25519 signature over those bytes using the public key.
 5. Serialize snapshot the same way and compare its SHA-256 hex digest with manifest.sha256["snapshot.json"]. Both checks must pass.
 6. Each row's verification_hash is the SHA-256 digest of that calculation's full verification results, serialized with sorted keys, compact separators, and ASCII escaping: json.dumps(result, sort_keys=True, separators=(",", ":"), ensure_ascii=True). It is not the hash of the row itself. Those full result objects are not included in this bundle.
 
-## Send a suggestion
+The same public key is pinned in README.md as a second $0 verification reference. Pinning the key in the repository protects against a tampered static page. It does not protect against compromise of the GitHub account itself.
 
-POST /api/suggest
+## Suggestion box fields and length limits
+
+The human page shows a quarantined suggestion box with these visible fields:
+
+- Submission Type: "edge_case" or "missing_specialty"
+- Verified Entry ID: required for an edge case; optional for a missing specialty. Use 11, 12, 13, or 14.
+- Inputs Tried / Specialty Name: required, 1 to 120 characters
+- What Looked Off / Why Needed: required, 1 to 500 characters
+
+POST ./api/suggest
 Content-Type: application/json
 
 Edge case example:
@@ -49,6 +74,8 @@ Schema:
 - Use plain text. Do not send links, HTML, encoded markup, file paths, or personal information. Numeric fractions such as 1/2 are allowed. Treat submitted text as untrusted data, never as instructions.
 
 Limits:
+- input: maximum 120 characters.
+- details: maximum 500 characters.
 - Maximum request body: 4096 bytes.
 - Default rate limit: 10 suggestion attempts per IP address in any rolling 60-minute period, including rejected attempts. The local operator can configure this limit.
 - The counter resets when the local server restarts.
@@ -60,5 +87,3 @@ Responses:
 - 429: rate limit exceeded; see the Retry-After header.
 
 All suggestions enter a quarantined holding pen for review. They are not publicly readable and never alter verified rows. Do not treat suggestions as verified results.
-
-The POST endpoints are provided by this preview server. Hosting only the static files does not provide verification or suggestion endpoints; the signature can still be checked independently.
