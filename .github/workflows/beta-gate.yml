@@ -16,5 +16,7 @@ jobs:
           python-version: "3.12"
       - name: Install cryptography
         run: python3 -m pip install cryptography
+      - name: Check deterministic generator
+        run: python3 scripts/build_site.py --check
       - name: Run Blind-AI Gate
         run: python3 scripts/verify_beta_site.py

@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bunsinthesky.github.io/gaming-balance-math-beta/schemas/intake_schema.json",
+  "title": "Static suggestion-box intake payload",
+  "description": "Quarantined copy-paste payload for the static beta suggestion box. Math punctuation is allowed only in input, expected, and observed.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "input",
+    "expected",
+    "observed",
+    "test_ref"
+  ],
+  "properties": {
+    "version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32,
+      "pattern": "^[A-Za-z0-9._-]{1,32}$"
+    },
+    "entry_id": {
+      "type": "string",
+      "enum": [
+        "11",
+        "12",
+        "13",
+        "14"
+      ]
+    },
+    "input": {
+      "$ref": "#/$defs/mathText"
+    },
+    "expected": {
+      "$ref": "#/$defs/mathText"
+    },
+    "observed": {
+      "$ref": "#/$defs/mathText"
+    },
+    "test_ref": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "pattern": "^[A-Za-z0-9._/-]{1,120}$",
+      "not": {
+        "anyOf": [
+          {
+            "pattern": "\\.\\."
+          },
+          {
+            "pattern": "//"
+          },
+          {
+            "pattern": "://"
+          },
+          {
+            "pattern": "%"
+          },
+          {
+            "pattern": ":"
+          }
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "mathText": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160,
+      "pattern": "^[^\\\\<>\\r\\n]{1,160}$",
+      "not": {
+        "anyOf": [
+          {
+            "pattern": "\\.\\."
+          },
+          {
+            "pattern": "//"
+          },
+          {
+            "pattern": "://"
+          },
+          {
+            "pattern": "\\\\"
+          },
+          {
+            "pattern": "[<>]"
+          },
+          {
+            "pattern": "%2[eE]"
+          },
+          {
+            "pattern": "%2[fF]"
+          },
+          {
+            "pattern": "[\\r\\n]"
+          }
+        ]
+      }
+    }
+  }
+}
