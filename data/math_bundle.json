@@ -1,6 +1,6 @@
 {
   "snapshot": {
-    "bundle_version": 2,
+    "bundle_version": 3,
     "filter": {
       "truth_status": "VERIFIED",
       "visibility": "PUBLIC_SAFE"
@@ -12,7 +12,7 @@
           "id": 11,
           "record_id": "11",
           "domain": "math",
-          "version": "2.0.0",
+          "version": "3.0.0",
           "visibility": "PUBLIC_SAFE",
           "truth_status": "VERIFIED",
           "status": "VERIFIED",
@@ -24,7 +24,7 @@
           "version_ref": "Q7 q7_flat_rider_dps_audit.py (Wave 2 PUBLIC_SAFE)",
           "title": "Stat allocation, haste cap, and cooldown floor",
           "player_question": "How much faster can your abilities recharge?",
-          "formula_expr": "c_haste = min(0.20, 0.001 * s_haste); cd_eff = max(0.5, cd_base) if cd_base < 2.0 else max(0.5, max(2.0, cd_base * (1 - c_haste - c_bonus))); D = 100 + s_dmg; E_H = 1 + 0.01 * s_multi; DPS_A = (D * E_H + 25 * E_H) / cd_eff",
+          "formula_expr": "BASE_STAT = 109; FREE_BUDGET = 281; total stats S_i = BASE_STAT + dS_i (where dS_dmg + dS_multi + dS_haste <= 281 are incremental allocations); c_haste = min(0.20, 0.001 * S_haste); cd_eff = max(0.5, cd_base) if cd_base < 2.0 else max(0.5, max(2.0, cd_base * (1 - c_haste - c_bonus))); D = 100 + S_dmg; E_H = 1 + 0.01 * S_multi; DPS_A = (D * E_H + 25 * E_H) / cd_eff",
           "parameters": {
             "BASE_STAT": 109,
             "FREE_BUDGET": 281,
@@ -34,7 +34,7 @@
             "HASTE_CAP_STAT": 200,
             "CD_FLOOR_s": 2.0
           },
-          "bounds": "s_haste capped at 200 (20% haste reduction; dS_haste > 91 has 0 marginal value); abilities with cd_base < 2.0s are immune to haste and stay at max(0.5s, cd_base); negative haste/CDR is UNKNOWN (not modeled).",
+          "bounds": "Total stat S_i = 109 + dS_i (dS_i >= 0, sum dS_i <= 281). S_haste capped at 200 (20% haste reduction; dS_haste > 91 has 0 marginal value); abilities with cd_base < 2.0s are immune to haste and stay at max(0.5s, cd_base); negative haste/CDR is UNKNOWN (not modeled).",
           "player_tip": "Stop stacking haste at 200 stat (20% cap) or once your cooldown hits the 2.0s floor\u2014put remaining points into damage and multi-hit instead.",
           "worked_examples": [
             {
@@ -81,7 +81,7 @@
           "id": 12,
           "record_id": "12",
           "domain": "math",
-          "version": "2.0.0",
+          "version": "3.0.0",
           "visibility": "PUBLIC_SAFE",
           "truth_status": "VERIFIED",
           "status": "VERIFIED",
@@ -93,7 +93,7 @@
           "version_ref": "Q8 q8_unit_aura_trigger_cd.py (Wave 2 PUBLIC_SAFE)",
           "title": "Units vs. team auras and ability trigger thresholds",
           "player_question": "How often does your ability successfully activate?",
-          "formula_expr": "total_DPS = (100 * n_S + 260 * n_H) * (1.30 if Aura_A else 1.0) * (1.45 if Aura_B else 1.0) subject to 32*n_S + 75*n_H + 60*Aura_A + 100*Aura_B <= B; trigger zero-drop requires G = G0 * (1 - CDR) <= T_trig => CDR >= 1 - T_trig / G0 (exact 1/3 for G0=3.0s, T_trig=2.0s)",
+          "formula_expr": "total_DPS = (100 * n_S + 260 * n_H) * (1.30 if Aura_A else 1.0) * (1.45 if Aura_B else 1.0) subject to 32*n_S + 75*n_H + 60*Aura_A + 100*Aura_B <= B; strict / queued-until-ready zero-drop (resets from ready) requires G = G0*(1 - CDR) <= T_trig => CDR >= 1 - T_trig/G0 (33.3333% for G0=3.0s, T_trig=2.0s); grace early-accept (t >= ready - eps, resets from t) achieves 0% drop at G <= T_trig + eps => CDR >= 25.0% (eps=0.25s)",
           "parameters": {
             "small_unit_cost": 32,
             "small_unit_dps": 100,
@@ -110,7 +110,7 @@
             "continuous_breakeven_B_B_vs_none": 322.222222,
             "continuous_breakeven_B_AB_vs_none": 340.79096
           },
-          "bounds": "Integer unit counts n_S, n_H >= 0 over tested budgets B in [100, 400]; strict zero-drop threshold is exact CDR >= 1/3 (33.333333...%); early-accept grace (eps=0.25s) zero-drop is CDR >= 25.0%; negative CDR is UNKNOWN (not modeled).",
+          "bounds": "Integer unit counts n_S, n_H >= 0 over tested budgets B in [100, 400]. Grace early-accept fires when a trigger arrives within eps=0.25s of ready and resets the cooldown from trigger time t (0% drop at CDR >= 25.0%); queued-until-ready buffers the trigger until ready and resets from ready (still needs CDR >= 33.333333...% to avoid queue backlog). Negative CDR is UNKNOWN (not modeled).",
           "player_tip": "At 200 budget, raw units beat Aura A (620 DPS with 1 small + 2 heavy, no aura; Aura A breaks even at 260 continuous budget). For a 3.0s skill triggered every 2.0s, exact strict zero-drop is 1/3 (33.333...%) CDR\u2014grab 34% in games with integer CDR rounding.",
           "worked_examples": [
             {
@@ -166,7 +166,7 @@
           "id": 13,
           "record_id": "13",
           "domain": "math",
-          "version": "2.0.0",
+          "version": "3.0.0",
           "visibility": "PUBLIC_SAFE",
           "truth_status": "VERIFIED",
           "status": "VERIFIED",
@@ -239,7 +239,7 @@
           "id": 14,
           "record_id": "14",
           "domain": "math",
-          "version": "2.0.0",
+          "version": "3.0.0",
           "visibility": "PUBLIC_SAFE",
           "truth_status": "VERIFIED",
           "status": "VERIFIED",
@@ -251,7 +251,7 @@
           "version_ref": "Q10 q10_realm_tier_scaling.py (Wave 2 PUBLIC_SAFE)",
           "title": "Geometric vs. damped sub-stage power scaling",
           "player_question": "How much stronger does each upgrade make you?",
-          "formula_expr": "tier_width(k) = 20 * 1.15^(k-1); P_geo(k, r) = 100 * r^(k-1); alpha_k = 0.35 / (1 + 0.12*(k-1)); P_damped(k, s) = 100 * exp(sum_{j=1..k-1} 3*alpha_j + (s-1)*alpha_k)",
+          "formula_expr": "1-indexed tiers k >= 1 over elapsed time T_{k-1} < t <= T_k with T_k = 20*(1.15^k - 1)/0.15 (T_0 = 0), and 1-indexed sub-stages s in {1, 2, 3} with s = ceil(3*(t - T_{k-1})/(T_k - T_{k-1})); P(1,1) = 100; geometric tier curve P_geo(k) = 100 * r^(k - 1); damped curve applies decaying per-tier multiplier so late-tier growth stays bounded",
           "parameters": {
             "base_power": 100.0,
             "tier1_width_steps": 20.0,
@@ -265,7 +265,7 @@
             "damped_alpha_base": 0.35,
             "damped_decay_k": 0.12
           },
-          "bounds": "Evaluated over progression steps t in [1, 350], tiers k >= 1, sub-stages s in {1, 2, 3}.",
+          "bounds": "1-indexed progression tiers k >= 1 (tested k in [1, 10]) with 3 sub-stages s in {1, 2, 3} per tier, anchor P(1,1) = 100, geometric ratio r in {3, 5}. Non-positive k or t <= 0 is UNKNOWN (not modeled).",
           "player_tip": "Pure geometric jumps (3x or 5x per tier) explode into runaway power cliffs by late game, while damped sub-stage scaling keeps every upgrade meaningful without invalidating earlier gear overnight.",
           "worked_examples": [
             {
@@ -342,18 +342,17 @@
     }
   },
   "manifest": {
-    "bundle_version": 2,
-    "exported_at_et": "2026-12-29T13:38:16-05:00",
+    "bundle_version": 3,
+    "exported_at_et": "2026-12-29T14:14:00-05:00",
     "mode": "math",
     "row_counts": {
       "verifications": 4
     },
     "sha256": {
-      "snapshot.json": "f9e2a4c3bb76da5625767a57ca94d2f8cab522bf4100c5d26f4ea2d0ec8b4a9e"
+      "snapshot.json": "04b1b754a1280e6cf2635c6a4d90605aea92ee7172c64c3c0cab336a2ae5f70e"
     },
     "signature_algorithm": "Ed25519",
     "total_rows": 4
   },
-  "signature": "hS731WfSanQDU3Bp6mr0Lagp3UAd_WAW5FaqmhcYR1xDRhoqBnl8BdqRdy-WHAidM5meaYExF0tkk7ckFcJ4AQ",
-  "signature_encoding": "base64url; Ed25519 over canonical UTF-8 manifest.json"
+  "signature": "aXtmlY1XHehTbsmF-e7llX2wM5gyjujWqNXyeTNH7aX9gRCyUC1YnEqOPCdHWUPeyiECdQxhh1o-bfVPAMrVAw"
 }

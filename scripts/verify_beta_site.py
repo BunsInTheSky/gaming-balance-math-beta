@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the 5-check Blind-AI Gate for the public static site."""
+"""Run the Blind-AI Gate checks for the public static site."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from cryptography.exceptions import InvalidSignature
@@ -24,6 +25,9 @@ REQUIRED_OPENAPI_PATHS = (
 )
 RECORD_IDS = ("11", "12", "13", "14")
 HEAD_BUDGET = 15000
+HEADLINE_NUMBERS = ("367.69", "1,508", "77.43%", "24,300")
+STALE_COPY = "planned for a later release"
+OPENAPI_METHODS = ("get", "put", "post", "delete", "options", "head", "patch", "trace")
 ATTR_PATTERNS = (
     'href="/',
     'src="/',
@@ -163,16 +167,29 @@ def check_3_head_records_and_links() -> bool:
             print(f"FAIL: record ID {record_id} is missing from the first {HEAD_BUDGET} bytes of index.html")
             ok = False
         digest = rows[record_id]["verification_hash"].encode("ascii")
-        if digest not in head:
-            print(f"FAIL: verification hash for record {record_id} is missing from the first {HEAD_BUDGET} bytes of index.html")
+        if digest not in html:
+            print(f"FAIL: verification hash for record {record_id} is missing from raw index.html")
             ok = False
         if record_id not in llms:
             print(f"FAIL: record ID {record_id} is missing from llms.txt")
             ok = False
+    for token in HEADLINE_NUMBERS:
+        if token.encode("utf-8") not in head:
+            print(f"FAIL: headline number {token} is missing from the first {HEAD_BUDGET} bytes of index.html")
+            ok = False
     svg_at = html.find(b"<svg")
-    last_hash = rows["14"]["verification_hash"].encode("ascii")
-    if svg_at != -1 and html.find(last_hash) > svg_at:
+    records_at = html.find(b'id="records"')
+    if svg_at != -1 and records_at != -1 and records_at > svg_at:
         print("FAIL: signed records table is not above the inline SVG charts")
+        ok = False
+    if b"<details" not in html or b"For Developers / Verify Digital Seal" not in html:
+        print("FAIL: index.html is missing the For Developers / Verify Digital Seal drawer")
+        ok = False
+    if b'rel="service-desc"' not in html or b'href="./openapi.json"' not in html:
+        print("FAIL: index.html is missing link rel=service-desc for openapi.json")
+        ok = False
+    if b'rel="alternate"' not in html or b'type="text/plain"' not in html or b'href="./llms.txt"' not in html:
+        print("FAIL: index.html is missing link rel=alternate for llms.txt")
         ok = False
     for name, text in (("index.html", html_text), ("llms.txt", llms)):
         broken = leading_slash_links(text)
@@ -191,7 +208,7 @@ def check_3_head_records_and_links() -> bool:
             print(f"FAIL: index.html is missing relative link {link}")
             ok = False
     if ok:
-        print("PASS: check 3 first-15KB records and relative links")
+        print("PASS: check 3 first-15KB records, headline numbers, and relative links")
     return ok
 
 
@@ -223,11 +240,8 @@ def check_4_openapi() -> bool:
         if required not in paths:
             print(f"FAIL: openapi.json is missing path {required}")
             ok = False
-    suggest = paths.get("/api/suggest", {}).get("post", {})
-    tags = suggest.get("tags") or []
-    description = str(suggest.get("description", "")).lower()
-    if "preview" not in tags or "not hosted" not in description:
-        print("FAIL: POST /api/suggest is not tagged preview and marked as not hosted on static Pages")
+    if "/api/suggest" in paths:
+        print("FAIL: openapi.json still advertises phantom path /api/suggest")
         ok = False
     if ok:
         print("PASS: check 4 OpenAPI 3.1 leading-slash path keys")
@@ -282,7 +296,7 @@ def property_errors(name: str, value: object, prop: dict, root: dict) -> list[st
 
 def valid_payload(**overrides) -> dict:
     payload = {
-        "version": "2.0.0",
+        "version": "3.0.0",
         "entry_id": "12",
         "input": "budget=200",
         "expected": "1/3",
@@ -366,6 +380,111 @@ def check_5_schema_and_hygiene() -> bool:
     return ok
 
 
+def static_file_for_openapi_path(path_key: str) -> Path | None:
+    if path_key == "/":
+        candidate = ROOT / "index.html"
+        return candidate if candidate.is_file() else None
+    relative = path_key.lstrip("/")
+    if not relative or relative.endswith("/") or ".." in Path(relative).parts:
+        return None
+    candidate = ROOT / relative
+    return candidate if candidate.is_file() else None
+
+
+def check_6_stale_copy_ban() -> bool:
+    ok = True
+    for name in ("index.html", "llms.txt", "README.md"):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        if STALE_COPY in text.lower():
+            print(f"FAIL: {name} contains stale copy {STALE_COPY!r}")
+            ok = False
+    if ok:
+        print("PASS: check 6 stale v1 copy ban")
+    return ok
+
+
+def check_7_openapi_real_file_parity() -> bool:
+    spec = json.loads((ROOT / "openapi.json").read_text(encoding="utf-8"))
+    paths = spec.get("paths") or {}
+    ok = True
+    if not paths:
+        print("FAIL: openapi.json has no paths")
+        return False
+    for path_key, item in paths.items():
+        if not isinstance(item, dict):
+            print(f"FAIL: openapi.json path {path_key!r} is not an object")
+            ok = False
+            continue
+        methods = [method for method in OPENAPI_METHODS if method in item]
+        extra = [method for method in methods if method != "get"]
+        if extra:
+            print(f"FAIL: openapi.json path {path_key} advertises non-GET methods {extra}")
+            ok = False
+        if "get" not in item:
+            print(f"FAIL: openapi.json path {path_key} is missing GET")
+            ok = False
+        mapped = static_file_for_openapi_path(str(path_key))
+        if mapped is None:
+            print(f"FAIL: openapi.json path {path_key} does not map to an existing static file")
+            ok = False
+    if ok:
+        print("PASS: check 7 OpenAPI GET paths map to real static files")
+    return ok
+
+
+def check_8_headline_numbers() -> bool:
+    html = (ROOT / "index.html").read_bytes()
+    head = html[:HEAD_BUDGET]
+    ok = True
+    for record_id in RECORD_IDS:
+        if record_id.encode("ascii") not in head:
+            print(f"FAIL: record ID {record_id} is missing from index.html[:{HEAD_BUDGET}]")
+            ok = False
+    for token in HEADLINE_NUMBERS:
+        if token.encode("utf-8") not in head:
+            print(f"FAIL: headline number {token} is missing from index.html[:{HEAD_BUDGET}]")
+            ok = False
+    if ok:
+        print("PASS: check 8 first-15KB record IDs and headline gameplay numbers")
+    return ok
+
+
+def extract_llms_python_snippet(text: str) -> str | None:
+    match = re.search(r"```python\n(.*?)```", text, flags=re.DOTALL)
+    if not match:
+        return None
+    return match.group(1)
+
+
+def check_9_llms_verify_snippet() -> bool:
+    llms = (ROOT / "llms.txt").read_text(encoding="utf-8")
+    snippet = extract_llms_python_snippet(llms)
+    if not snippet:
+        print("FAIL: llms.txt is missing a fenced Python verification snippet")
+        return False
+    with tempfile.NamedTemporaryFile("w", suffix=".py", encoding="utf-8", delete=False) as handle:
+        handle.write(snippet)
+        snippet_path = Path(handle.name)
+    try:
+        result = subprocess.run(
+            [sys.executable, str(snippet_path)],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+        )
+    finally:
+        snippet_path.unlink(missing_ok=True)
+    if result.returncode != 0:
+        print("FAIL: llms.txt Python verification snippet exited non-zero")
+        if result.stdout:
+            sys.stdout.write(result.stdout)
+        if result.stderr:
+            sys.stderr.write(result.stderr)
+        return False
+    print("PASS: check 9 llms.txt Python verification snippet")
+    return True
+
+
 def main() -> int:
     checks = (
         check_1_generator,
@@ -373,10 +492,14 @@ def main() -> int:
         check_3_head_records_and_links,
         check_4_openapi,
         check_5_schema_and_hygiene,
+        check_6_stale_copy_ban,
+        check_7_openapi_real_file_parity,
+        check_8_headline_numbers,
+        check_9_llms_verify_snippet,
     )
     results = [check() for check in checks]
     if all(results):
-        print("All 5 Blind-AI Gate checks passed.")
+        print("All Blind-AI Gate checks passed.")
         return 0
     print("Blind-AI Gate failed.")
     return 1

@@ -4,19 +4,26 @@ This repository hosts a public, read-only static site of tested gaming and balan
 
 Public site: https://bunsinthesky.github.io/gaming-balance-math-beta/
 
-Version 2 seals the full PUBLIC_SAFE VERIFIED formulas, parameters, bounds, player tips, and worked examples for records 11-14 in `data/math_bundle.json`. Charts and the ASR LIVE 0.8.30 summary are static reference context outside that signature.
+Version 3 seals the full PUBLIC_SAFE VERIFIED formulas, parameters, bounds, player tips, and worked examples for records 11-14 in `data/math_bundle.json`. Charts and the ASR LIVE 0.8.30 summary are static reference context outside that signature.
+
+Headline gameplay numbers:
+
+- Record 11: Peak DPS `367.69` (`CD_eff = 3.564s`, `BASE_STAT = 109`, `dS_dmg = 128`, `dS_multi = 153`). `S_i = 109 + dS_i`.
+- Record 12: Budget `400` optimal `1,508 DPS` (`4 Heavy + Aura B`); `200` optimal `620 DPS`; zero-drop CDR `33.33%` (strict/queued) / `25%` (early-accept). Early-accept fires inside a 0.25s grace window and resets from trigger time. Queued-until-ready waits until the ability is ready and still needs 33.33% CDR.
+- Record 13: `12` cards (`6x2`), `298.67 × 448 px`, `77.43%` canvas; zero-drift `24 FPS` `[4,4,4,4,4,5]`.
+- Record 14: Geometric `24,300` (Tier 6, `r=3`) and `195,312,500` (Tier 10, `r=5`) vs. damped scaling. Geometric vs. damped scaling means unbounded exponential jumps vs. curves that slow down at high tiers. Tiers and sub-stages are 1-indexed.
 
 ## Site files
 
-- `index.html` — player overview with the signed records table, charts, seal check, and copy-paste JSON builder
+- `index.html` — player overview with headline numbers, charts, formulas, and a developer seal drawer
 - `llms.txt` — a short guide for people and AI assistants
-- `openapi.json` — OpenAPI 3.1 description of the public files and a preview suggestion endpoint
+- `openapi.json` — OpenAPI 3.1 description of the public static GET files
 - `public-key.txt` — Ed25519 public key in PEM format
 - `data/math_bundle.json` — the signed math bundle
 - `schemas/intake_schema.json` — draft 2020-12 schema for the static suggestion-box payload
 - `scripts/build_site.py` — deterministic generator for `index.html` and `llms.txt`
 
-Hosting these static files lets visitors read the pages and check the signature independently. GitHub Pages serves the static files only. The preview `POST /api/suggest` path in `openapi.json` is not hosted on this site.
+Hosting these static files lets visitors read the pages and check the signature independently. GitHub Pages serves the static files only. Every path in `openapi.json` is a real static GET file.
 
 ## Rebuild and check generated pages
 
@@ -39,7 +46,25 @@ MCowBQYDK2VwAyEAW+pWstuL+b0jZTEGxjDeH06K/OIo+/7vYzzSemeGJng=
 
 Pinning this key in the repository protects against a tampered static page that swaps `public-key.txt`. It does not protect against compromise of the GitHub account itself.
 
+The Ed25519 signature signs only the canonicalized `manifest` sub-object, not the whole envelope. `manifest.sha256["snapshot.json"]` hashes the canonicalized embedded `snapshot` object, not a separate file.
+
 Verify the Ed25519 signature over the canonical manifest first. If that fails, the result is `SIGNATURE INVALID`. If the signature is valid but the snapshot digest does not match, the result is `SNAPSHOT DIGEST MISMATCH`.
+
+Runnable Python verification snippet:
+
+```python
+import base64, hashlib, json
+from pathlib import Path
+from cryptography.hazmat.primitives.serialization import load_pem_public_key
+bundle = json.loads(Path("data/math_bundle.json").read_text(encoding="utf-8"))
+key = load_pem_public_key(Path("public-key.txt").read_bytes())
+sig = bundle["signature"] + "=" * ((4 - len(bundle["signature"]) % 4) % 4)
+manifest = json.dumps(bundle["manifest"], sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+key.verify(base64.urlsafe_b64decode(sig), manifest)
+snapshot = json.dumps(bundle["snapshot"], sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+assert hashlib.sha256(snapshot).hexdigest() == bundle["manifest"]["sha256"]["snapshot.json"]
+print("SIGNATURE VALID")
+```
 
 ## Enable GitHub Pages
 
@@ -54,7 +79,8 @@ The empty `.nojekyll` file tells GitHub Pages to serve these files directly with
 
 ```
 python3 -m pip install cryptography
+python3 scripts/build_site.py --check
 python3 scripts/verify_beta_site.py
 ```
 
-The same 5-check gate runs on every push and pull request.
+The same gate runs on every push and pull request.

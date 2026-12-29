@@ -18,25 +18,49 @@ LLMS_PATH = ROOT / "llms.txt"
 PAGES_BASE = "https://bunsinthesky.github.io/gaming-balance-math-beta"
 RECORD_IDS = ("11", "12", "13", "14")
 HEAD_BUDGET = 15000
+HEADLINE_NUMBERS = ("367.69", "1,508", "77.43%", "24,300")
+HEADLINES = {
+    "11": "Peak DPS 367.69 (CD_eff = 3.564s, BASE_STAT = 109, dS_dmg = 128, dS_multi = 153)",
+    "12": "Budget 400 optimal 1,508 DPS (4 Heavy + Aura B); 200 optimal 620 DPS; zero-drop CDR 33.33% (strict/queued) / 25% (early-accept)",
+    "13": "12 cards (6x2), 298.67 × 448 px, 77.43% canvas; zero-drift 24 FPS [4,4,4,4,4,5]",
+    "14": "Geometric 24,300 (Tier 6, r=3) and 195,312,500 (Tier 10, r=5) vs. damped scaling",
+}
+RECORD_SUBTITLES = {
+    "12": "Trigger thresholds: minimum cooldown reduction so fast triggers never miss a cast.",
+    "14": "Geometric vs. damped scaling: unbounded exponential jumps vs. curves that slow down at high tiers.",
+}
+VERIFY_SNIPPET = '''```python
+import base64, hashlib, json
+from pathlib import Path
+from cryptography.hazmat.primitives.serialization import load_pem_public_key
+bundle = json.loads(Path("data/math_bundle.json").read_text(encoding="utf-8"))
+key = load_pem_public_key(Path("public-key.txt").read_bytes())
+sig = bundle["signature"] + "=" * ((4 - len(bundle["signature"]) % 4) % 4)
+manifest = json.dumps(bundle["manifest"], sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+key.verify(base64.urlsafe_b64decode(sig), manifest)
+snapshot = json.dumps(bundle["snapshot"], sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+assert hashlib.sha256(snapshot).hexdigest() == bundle["manifest"]["sha256"]["snapshot.json"]
+print("SIGNATURE VALID")
+```'''
 
 CHARTS = (
     {
         "record_id": "14",
         "title": "How much stronger does each upgrade make you?",
-        "subtitle": "Geometric vs. damped sub-stage power scaling",
+        "subtitle": "Geometric vs. damped scaling: unbounded exponential jumps vs. curves that slow down at high tiers",
         "takeaway": "Pure geometric jumps explode late, while damped sub-stage scaling keeps each upgrade meaningful.",
     },
     {
         "record_id": "11",
         "title": "How much faster can your abilities recharge?",
-        "subtitle": "Stat allocation, haste cap & 2.0s cooldown floor",
+        "subtitle": "Stat allocation, haste cap & 2.0s cooldown floor. BASE_STAT = 109 and S_i = 109 + dS_i",
         "takeaway": "Haste stops helping at 200 stat or a 2.0s cooldown; abilities under 2.0s ignore haste.",
     },
     {
         "record_id": "12",
         "title": "How often does your ability successfully activate?",
-        "subtitle": "Units vs. auras & exact 1/3 trigger threshold; 34% under integer CDR rounding",
-        "takeaway": "Strict zero-drop needs exact 1/3 cooldown reduction; integer rounding needs 34%.",
+        "subtitle": "Units vs. auras & trigger thresholds: minimum cooldown reduction so fast triggers never miss a cast",
+        "takeaway": "Strict or queued-until-ready zero-drop needs 33.33% CDR; early-accept needs 25%. Integer rounding needs 34%.",
     },
 )
 
@@ -89,25 +113,52 @@ def esc(value: object) -> str:
 def record_rows_html(rows: list[dict]) -> str:
     parts = []
     for row in rows:
+        record_id = str(row["id"])
+        subtitle = RECORD_SUBTITLES.get(record_id, "")
+        subtitle_html = f"<div class='q'>{esc(subtitle)}</div>" if subtitle else ""
+        parts.append(
+            "<tr>"
+            f"<td class='id'>{esc(record_id)}</td>"
+            "<td>"
+            f"<strong>{esc(row['title'])}</strong>"
+            f"<div class='q'>{esc(row['player_question'])}</div>"
+            f"{subtitle_html}"
+            f"<div class='headline'>{esc(HEADLINES[record_id])}</div>"
+            "</td>"
+            "</tr>"
+        )
+    return "".join(parts)
+
+
+def formula_cards_html(rows: list[dict]) -> str:
+    parts = []
+    for row in rows:
         examples = "".join(
             f"<div class='ex'>{esc(glance_example(example))}</div>"
             for example in row.get("worked_examples", [])
         )
         parts.append(
-            "<tr>"
-            f"<td class='id'>{esc(row['id'])}</td>"
-            "<td>"
-            f"<strong>{esc(row['title'])}</strong>"
-            f"<div class='q'>{esc(row['player_question'])}</div>"
+            "<article class='panel formula'>"
+            f"<h3>Record {esc(row['id'])}: {esc(row['title'])}</h3>"
             f"<code>{esc(row['formula_expr'])}</code>"
             f"{examples}"
             f"<div class='meta'>Bounds: {esc(row['bounds'])}</div>"
             f"<div class='meta'>Tip: {esc(row['player_tip'])}</div>"
-            "</td>"
-            f"<td class='hashcell'><code class='hash'>{esc(row['verification_hash'])}</code></td>"
-            "</tr>"
+            "</article>"
         )
     return "".join(parts)
+
+
+def hash_list_html(rows: list[dict]) -> str:
+    items = []
+    for row in rows:
+        items.append(
+            "<li>"
+            f"Record {esc(row['id'])}: "
+            f"<code class='hash'>{esc(row['verification_hash'])}</code>"
+            "</li>"
+        )
+    return "<ul class='hashlist'>" + "".join(items) + "</ul>"
 
 
 def locate_progress(step: float, growth: float, width1: float) -> tuple[int, int, float]:
@@ -312,6 +363,9 @@ code,.hash,pre{font-family:ui-monospace,monospace;font-size:12px;overflow-wrap:a
 .key{font:12px ui-monospace,monospace;color:#fde68a;margin-left:6px}
 input,select,textarea{width:100%;background:#111827;color:#fff;border:1px solid #64748b;border-radius:8px;padding:9px}
 svg{display:block;width:100%;height:auto;margin:8px 0} footer{border-top:1px solid var(--line);padding:18px 0 28px;color:var(--muted);font-size:13px}
+.headline{margin-top:6px;font-weight:650} .formula{margin:0 0 14px} .formula code{display:block;margin:8px 0}
+details.seal{margin:0 0 32px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+details.seal summary{cursor:pointer;font-size:22px;font-weight:700} .hashlist{padding-left:18px} .hashlist .hash{display:inline}
 @media(max-width:850px){.grid3{grid-template-columns:1fr} table{font-size:12px}}
 @media(max-width:700px){
 .records table,.records thead,.records tbody,.records th,.records td,.records tr{display:block;width:100%}
@@ -321,8 +375,6 @@ svg{display:block;width:100%;height:auto;margin:8px 0} footer{border-top:1px sol
 .records td{border:0;padding:4px 0}
 .records td.id{font-weight:800}
 .records td.id::before{content:"ID "; color:var(--muted); font-weight:650}
-.records td.hashcell::before{content:"SHA-256 verification hash"; display:block; color:var(--muted); font-size:12px; margin-bottom:4px}
-.records .hash{word-break:break-all}
 p, .small, .lead{overflow-wrap:anywhere}
 }
 """.strip()
@@ -609,6 +661,8 @@ def build_index(bundle: dict, public_key: str) -> str:
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:,">
+<link rel="service-desc" href="./openapi.json">
+<link rel="alternate" type="text/plain" href="./llms.txt">
 <title>Verified Gaming &amp; Balance Math Beta</title>
 <style>
 {CSS}
@@ -631,28 +685,17 @@ def build_index(bundle: dict, public_key: str) -> str:
 <p class="lead">See how game upgrades, cooldowns, and ability timing work. Explore tested calculations and verify that the published results haven't been changed.</p>
 </div>
 <section id="records" aria-labelledby="records-title">
-<h2 id="records-title">Signed verified records</h2>
-<p class="sub">These four records, formulas, worked examples, and hashes are copied from the signed math bundle. Charts and the live-game summary below are static reference context.</p>
+<h2 id="records-title">Headline gameplay numbers</h2>
+<p class="sub">These four signed records lead with player-facing results. Geometric vs. damped scaling means unbounded exponential jumps vs. curves that slow down at high tiers. Trigger thresholds are the minimum cooldown reduction so fast triggers never miss a cast.</p>
 <div class="panel tablewrap records">
 <table>
 <caption class="small">Verified records 11-14 from data/math_bundle.json</caption>
-<thead><tr><th class="id">ID</th><th>Title, equation, example, bounds, and tip</th><th>SHA-256 verification hash</th></tr></thead>
+<thead><tr><th class="id">ID</th><th>Record and headline numbers</th></tr></thead>
 <tbody>
 {record_rows_html(rows)}
 </tbody>
 </table>
 </div>
-</section>
-<section id="verify" class="panel" aria-labelledby="verify-title">
-<h2 id="verify-title">Check the digital seal</h2>
-<p class="sub">The published bundle is signed. These buttons check a browser copy. Unsigned page text is not treated as signed data. Public key:</p>
-<pre>{key_block}</pre>
-<div class="actions">
-<button type="button" id="authentic" class="primary">Verify authentic bundle</button>
-<button type="button" id="tamper-snapshot" class="danger">Tamper 1 snapshot byte</button>
-<button type="button" id="tamper-manifest" class="danger">Tamper 1 manifest byte</button>
-</div>
-<div id="verify-result" class="receipt" role="status" aria-live="polite">Choose a check to test the signed bundle.</div>
 </section>
 <section aria-labelledby="charts-title">
 <h2 id="charts-title">Player questions</h2>
@@ -680,7 +723,7 @@ def build_index(bundle: dict, public_key: str) -> str:
 <p>Build a quarantined suggestion payload that matches <a href="./schemas/intake_schema.json">./schemas/intake_schema.json</a>.</p>
 <p class="small">GitHub Pages is read-only static hosting, so there is no live POST endpoint yet. Copy the JSON and paste it into a new issue at https://github.com/BunsInTheSky/gaming-balance-math-beta/issues for quarantined review.</p>
 <label for="version">Bundle or game version <span class="key">version</span></label>
-<input id="version" maxlength="32" value="2.0.0">
+<input id="version" maxlength="32" value="3.0.0">
 <label for="entry_id">Verified record ID, optional <span class="key">entry_id</span></label>
 <select id="entry_id">
 <option value="">None</option>
@@ -702,6 +745,24 @@ def build_index(bundle: dict, public_key: str) -> str:
 <div class="actions"><button type="button" id="copy-json" class="primary">Copy JSON Payload</button></div>
 <p id="builder-status" class="small" role="status">Fill the fields to preview JSON.</p>
 </section>
+<section aria-labelledby="formulas-title">
+<h2 id="formulas-title">Signed formulas, bounds, and tips</h2>
+<p class="sub">Full signed formula parameters for records 11-14. Record 11 uses BASE_STAT = 109 and S_i = 109 + dS_i. Record 12 early-accept fires inside a 0.25s grace window and resets from trigger time; queued-until-ready waits until the ability is ready and still needs 33.33% CDR. Record 14 tiers and sub-stages are 1-indexed.</p>
+{formula_cards_html(rows)}
+</section>
+<details class="seal" id="verify">
+<summary>For Developers / Verify Digital Seal</summary>
+<p class="sub">The published bundle is signed. These buttons check a browser copy. Unsigned page text is not treated as signed data. The Ed25519 signature covers only the canonicalized manifest object. Public key:</p>
+<pre>{key_block}</pre>
+<p class="sub">SHA-256 verification hashes from the signed records:</p>
+{hash_list_html(rows)}
+<div class="actions">
+<button type="button" id="authentic" class="primary">Verify authentic bundle</button>
+<button type="button" id="tamper-snapshot" class="danger">Tamper 1 snapshot byte</button>
+<button type="button" id="tamper-manifest" class="danger">Tamper 1 manifest byte</button>
+</div>
+<div id="verify-result" class="receipt" role="status" aria-live="polite">Choose a check to test the signed bundle.</div>
+</details>
 </main>
 <footer><div class="wrap">Verified Gaming &amp; Balance Math Beta. VERIFIED means checked under the recorded conditions.</div></footer>
 <script>
@@ -719,12 +780,26 @@ def build_index(bundle: dict, public_key: str) -> str:
             + ", ".join(missing)
             + f" within the first {HEAD_BUDGET} bytes"
         )
+    missing_numbers = [token for token in HEADLINE_NUMBERS if token.encode("utf-8") not in head]
+    if missing_numbers:
+        raise SystemExit(
+            "generated index.html does not place headline numbers "
+            + ", ".join(missing_numbers)
+            + f" within the first {HEAD_BUDGET} bytes"
+        )
     svg_at = encoded.find(b"<svg")
-    last_hash = rows[-1]["verification_hash"].encode("ascii")
-    hash_at = encoded.find(last_hash)
-    if svg_at != -1 and hash_at != -1 and hash_at > svg_at:
+    records_at = encoded.find(b'id="records"')
+    if svg_at != -1 and records_at != -1 and records_at > svg_at:
         raise SystemExit("generated index.html places charts before the signed records table")
+    if b"<details" not in encoded or b"For Developers / Verify Digital Seal" not in encoded:
+        raise SystemExit("generated index.html is missing the developer seal drawer")
     return html_text
+
+
+def pages_link(label: str, path: str) -> str:
+    suffix = "" if path in ("", "/") else path.lstrip("./")
+    url = f"{PAGES_BASE}/" if not suffix else f"{PAGES_BASE}/{suffix}"
+    return f"[{label}]({url})"
 
 
 def build_llms(bundle: dict) -> str:
@@ -736,26 +811,50 @@ def build_llms(bundle: dict) -> str:
         "",
         f"Canonical public base URL: {PAGES_BASE}/",
         "",
-        "Version 2 seals the full PUBLIC_SAFE VERIFIED formulas, parameters, bounds, player tips, and worked examples for records 11-14.",
+        "Version 3 seals the full PUBLIC_SAFE VERIFIED formulas, parameters, bounds, player tips, and worked examples for records 11-14.",
         "",
         "## Files",
         "",
-        "- Human overview: ./",
-        "- Signed data: ./data/math_bundle.json",
-        "- Public key: ./public-key.txt",
-        "- Guide: ./llms.txt",
-        "- API description: ./openapi.json",
-        "- Intake schema: ./schemas/intake_schema.json",
+        f"- Human overview: {pages_link('index.html', '/')}",
+        f"- Signed data: {pages_link('data/math_bundle.json', 'data/math_bundle.json')}",
+        f"- Public key: {pages_link('public-key.txt', 'public-key.txt')}",
+        f"- Guide: {pages_link('llms.txt', 'llms.txt')}",
+        f"- API description: {pages_link('openapi.json', 'openapi.json')}",
+        f"- Intake schema: {pages_link('schemas/intake_schema.json', 'schemas/intake_schema.json')}",
+        f"- Repository README: {pages_link('README.md', 'README.md')}",
         "",
-        "GitHub Pages hosts these static files only. The preview POST api/suggest endpoint is not hosted here.",
+        "GitHub Pages hosts these static GET files only. Every path in openapi.json maps to a real hosted file.",
         "",
         "## Verified records",
         "",
     ]
+    clarifications = {
+        "11": (
+            "Headline: Peak DPS 367.69 (CD_eff = 3.564s, BASE_STAT = 109, dS_dmg = 128, dS_multi = 153). "
+            "BASE_STAT = 109 and S_i = 109 + dS_i."
+        ),
+        "12": (
+            "Headline: Budget 400 optimal 1,508 DPS (4 Heavy + Aura B); 200 optimal 620 DPS; "
+            "zero-drop CDR 33.33% (strict/queued) / 25% (early-accept). "
+            "Trigger thresholds are the minimum cooldown reduction so fast triggers never miss a cast. "
+            "Early-accept fires when a trigger arrives within 0.25s of ready and resets the cooldown from trigger time t, so 25% CDR can reach zero-drop. "
+            "Queued-until-ready buffers the trigger until the ability is ready and resets from ready, so it still needs 33.33% CDR to avoid backlog. "
+            "Strict timing also needs 33.33% CDR."
+        ),
+        "13": "Headline: 12 cards (6x2), 298.67 × 448 px, 77.43% canvas; zero-drift 24 FPS [4,4,4,4,4,5].",
+        "14": (
+            "Headline: Geometric 24,300 (Tier 6, r=3) and 195,312,500 (Tier 10, r=5) vs. damped scaling. "
+            "Geometric vs. damped scaling means unbounded exponential jumps vs. curves that slow down at high tiers. "
+            "Tiers and sub-stages are 1-indexed: k >= 1 and s in {1, 2, 3}. "
+            "Step t=150 maps to tier 6, sub-stage 2. Step t=350 maps to tier 10, sub-stage 1."
+        ),
+    }
     for row in rows:
-        lines.append(f"### ID {row['id']} — {row['title']}")
+        record_id = str(row["id"])
+        lines.append(f"### ID {record_id} — {row['title']}")
         lines.append("")
         lines.append(f"- Player question: {row['player_question']}")
+        lines.append(f"- {clarifications[record_id]}")
         lines.append(f"- Equation: {row['formula_expr']}")
         lines.append(f"- Bounds: {row['bounds']}")
         lines.append(f"- Player tip: {row['player_tip']}")
@@ -767,30 +866,35 @@ def build_llms(bundle: dict) -> str:
         [
             "## Verify the seal independently",
             "",
-            "1. Download ./data/math_bundle.json and ./public-key.txt.",
+            f"1. Download {pages_link('data/math_bundle.json', 'data/math_bundle.json')} and {pages_link('public-key.txt', 'public-key.txt')}.",
             "2. Decode signature using URL-safe base64, restoring any omitted padding.",
-            '3. Serialize manifest as UTF-8 JSON with sorted keys, compact separators, and ASCII escaping: json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8").',
-            "4. Verify the Ed25519 signature over those bytes using the public key. If this fails, report SIGNATURE INVALID: The digital seal does not match the public key.",
-            '5. Serialize snapshot the same way and compare its SHA-256 hex digest with manifest.sha256["snapshot.json"]. If the signature is valid but the digest differs, report SNAPSHOT DIGEST MISMATCH: The seal is valid, but the snapshot file contents were changed.',
-            "6. The same public key is pinned in README.md.",
+            "3. The Ed25519 signature signs only the canonicalized manifest sub-object, not the whole envelope.",
+            '4. Serialize that manifest as UTF-8 JSON with sorted keys, compact separators, and ASCII escaping: json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8").',
+            "5. Verify the Ed25519 signature over those bytes using the public key. If this fails, report SIGNATURE INVALID: The digital seal does not match the public key.",
+            '6. manifest.sha256["snapshot.json"] hashes the canonicalized embedded snapshot object, not a separate file. Serialize snapshot the same way and compare its SHA-256 hex digest with that manifest field. If the signature is valid but the digest differs, report SNAPSHOT DIGEST MISMATCH: The seal is valid, but the snapshot file contents were changed.',
+            f"7. The same public key is pinned in {pages_link('README.md', 'README.md')}.",
+            "",
+            "Runnable Python verification snippet:",
+            "",
+            VERIFY_SNIPPET,
             "",
             "## Charts and live summary",
             "",
-            "- How much stronger does each upgrade make you? Geometric vs. damped sub-stage power scaling.",
-            "- How much faster can your abilities recharge? Stat allocation, haste cap & 2.0s cooldown floor.",
-            "- How often does your ability successfully activate? Units vs. auras & exact 1/3 trigger threshold; 34% under integer CDR rounding.",
+            "- How much stronger does each upgrade make you? Geometric vs. damped scaling: unbounded exponential jumps vs. curves that slow down at high tiers.",
+            "- How much faster can your abilities recharge? Stat allocation, haste cap & 2.0s cooldown floor. BASE_STAT = 109 and S_i = 109 + dS_i.",
+            "- How often does your ability successfully activate? Trigger thresholds: minimum cooldown reduction so fast triggers never miss a cast.",
             "- The ASR LIVE 0.8.30 summary is static reference context outside the signed math bundle.",
             "",
             "## Suggestion box",
             "",
-            "The human page has a Copy-Paste JSON Builder (Static Beta) whose fields match ./schemas/intake_schema.json:",
+            f"The human page has a Copy-Paste JSON Builder (Static Beta) whose fields match {pages_link('schemas/intake_schema.json', 'schemas/intake_schema.json')}:",
             "",
             "- version (required): ^[A-Za-z0-9._-]{1,32}$",
-            "- entry_id (optional): 11, 12, 13, or 14",
+            '- entry_id (optional string): "11", "12", "13", or "14"',
             "- input, expected, observed (required, max 160): math punctuation %, :, and / are allowed here only",
-            "- test_ref (required): safe relative reference without .., //, ://, %, or :",
+            "- test_ref (required string, maximum 120 characters): safe relative reference without .., //, ://, %, or :",
             "",
-            "GitHub Pages is read-only static hosting, so there is no live POST endpoint yet. Copy the JSON and paste it into a repository issue for quarantined review.",
+            "GitHub Pages is read-only static hosting, so there is no live POST endpoint. Copy the JSON and paste it into a repository issue for quarantined review.",
             "",
         ]
     )
