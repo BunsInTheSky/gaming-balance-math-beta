@@ -16,6 +16,9 @@ KEY_PATH = ROOT / "public-key.txt"
 INDEX_PATH = ROOT / "index.html"
 LLMS_PATH = ROOT / "llms.txt"
 PAGES_BASE = "https://bunsinthesky.github.io/gaming-balance-math-beta"
+INTAKE_BASE = "https://gaming-balance-math-beta-intake.gaming-balance-math-beta.workers.dev"
+INTAKE_SUGGEST = INTAKE_BASE + "/api/suggest"
+INTAKE_HEALTH = INTAKE_BASE + "/api/health"
 RECORD_IDS = ("11", "12", "13", "14")
 HEAD_BUDGET = 15000
 HEADLINE_NUMBERS = ("367.69", "1,508", "77.43%", "24,300", "9,318.09")
@@ -939,7 +942,8 @@ function refreshPreview() {
   $("json-preview").value = JSON.stringify(payload, null, 2);
   const error = validatePayload(payload);
   $("copy-json").disabled = Boolean(error);
-  $("builder-status").textContent = error || "Payload matches the static intake schema.";
+  $("submit-suggest").disabled = Boolean(error);
+  $("builder-status").textContent = error || "Payload matches the intake schema.";
 }
 ["version","entry_id","input","expected","observed","test_ref"].forEach(id => {
   $(id).addEventListener("input", refreshPreview);
@@ -960,11 +964,71 @@ $("copy-json").addEventListener("click", async () => {
       document.execCommand("copy");
     }
     $("copy-json").textContent = "Copied!";
+    $("builder-status").textContent = "Payload matches the intake schema.";
     setTimeout(() => { $("copy-json").textContent = "Copy JSON Payload"; }, 2000);
   } catch (err) {
     $("builder-status").textContent = "Copy is unavailable in this browser.";
   }
 });
+const INTAKE_SUGGEST_URL = "https://gaming-balance-math-beta-intake.gaming-balance-math-beta.workers.dev/api/suggest";
+function intakeErrorText(data, fallback) {
+  if (data && typeof data.error === "string" && data.error.trim()) return data.error.trim();
+  return fallback;
+}
+async function submitSuggestion() {
+  const payload = currentPayload();
+  const error = validatePayload(payload);
+  const result = $("suggest-result");
+  if (error) {
+    $("builder-status").textContent = error;
+    show(result, false, "NOT SUBMITTED", error);
+    return;
+  }
+  $("submit-suggest").disabled = true;
+  $("copy-json").disabled = true;
+  $("builder-status").textContent = "Submitting a quarantined suggestion…";
+  try {
+    const response = await fetch(INTAKE_SUGGEST_URL, {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(payload),
+      cache: "no-store"
+    });
+    let data = null;
+    try { data = await response.json(); } catch (parseErr) { data = null; }
+    if (response.status === 201 && data && data.status === "QUARANTINED" && data.receipt_id) {
+      const receipt = String(data.receipt_id);
+      show(result, true, "QUARANTINED", "Receipt " + receipt + ". This suggestion is unverified pending review and is never auto-merged into Verified formulas.");
+      $("builder-status").textContent = "QUARANTINED receipt " + receipt + ".";
+      return;
+    }
+    if (response.status === 422) {
+      const detail = intakeErrorText(data, "The intake Worker rejected this payload as invalid.");
+      show(result, false, "VALIDATION ERROR", detail);
+      $("builder-status").textContent = "Validation error. See the receipt below.";
+      return;
+    }
+    if (response.status === 429) {
+      const retry = response.headers && response.headers.get ? response.headers.get("Retry-After") : "";
+      const detail = "Rate limit reached: 10 submissions per hour per IP." + (retry ? " Retry after " + retry + " seconds." : " Try again later.");
+      show(result, false, "RATE LIMITED", detail);
+      $("builder-status").textContent = "Rate limited. See the receipt below.";
+      return;
+    }
+    const detail = intakeErrorText(data, "The intake Worker returned HTTP " + response.status + ".");
+    show(result, false, "SUBMISSION FAILED", detail);
+    $("builder-status").textContent = "Submission failed. See the receipt below.";
+  } catch (err) {
+    const detail = "Could not reach the quarantined intake Worker. Check the network and try again. You can still copy the JSON payload.";
+    show(result, false, "NETWORK ERROR", detail);
+    $("builder-status").textContent = "Network error. See the receipt below.";
+  } finally {
+    const blocked = Boolean(validatePayload(currentPayload()));
+    $("submit-suggest").disabled = blocked;
+    $("copy-json").disabled = blocked;
+  }
+}
+$("submit-suggest").addEventListener("click", () => submitSuggestion());
 refreshPreview();
 """.strip()
 
@@ -994,6 +1058,7 @@ def build_index(bundle: dict, public_key: str) -> str:
 <a href="./llms.txt">./llms.txt</a>
 <a href="./openapi.json">./openapi.json</a>
 <a href="./schemas/intake_schema.json">./schemas/intake_schema.json</a>
+<a href="./intake_config.json">./intake_config.json</a>
 <a href="./assets/calculators.js">./assets/calculators.js</a>
 </nav>
 </div></header>
@@ -1042,9 +1107,9 @@ def build_index(bundle: dict, public_key: str) -> str:
 <p>Multi-Strike extra hit k = max(15%, 75% × 0.70^(k − 1)). This live summary is not covered by the math-bundle signature.</p>
 </section>
 <section id="suggest" class="panel amber" aria-labelledby="suggest-title">
-<h2 id="suggest-title">Copy-Paste JSON Builder (Static Beta)</h2>
-<p>Build a quarantined suggestion payload that matches <a href="./schemas/intake_schema.json">./schemas/intake_schema.json</a>.</p>
-<p class="small">GitHub Pages is read-only static hosting, so there is no live POST endpoint yet. Copy the JSON and paste it into a new issue at https://github.com/BunsInTheSky/gaming-balance-math-beta/issues for quarantined review.</p>
+<h2 id="suggest-title">Quarantined Suggestion Box</h2>
+<p>Submit a suggestion payload that matches <a href="./schemas/intake_schema.json">./schemas/intake_schema.json</a>. Accepted submissions stay <strong>QUARANTINED</strong> and unverified pending review. They are never auto-merged into Verified formulas.</p>
+<p class="small">Live intake: <code>POST {INTAKE_SUGGEST}</code>. Public config: <a href="./intake_config.json">./intake_config.json</a>. GitHub Pages still hosts the static site files. You can also copy the JSON and paste it into a new issue at https://github.com/BunsInTheSky/gaming-balance-math-beta/issues for quarantined review.</p>
 <label for="version">Bundle or game version <span class="key">version</span></label>
 <input id="version" maxlength="32" value="4.0.0">
 <label for="entry_id">Verified record ID, optional <span class="key">entry_id</span></label>
@@ -1065,8 +1130,9 @@ def build_index(bundle: dict, public_key: str) -> str:
 <input id="test_ref" maxlength="120" value="q8_unit_aura_trigger_cd.py">
 <label for="json-preview">Live JSON preview</label>
 <textarea id="json-preview" rows="10" readonly></textarea>
-<div class="actions"><button type="button" id="copy-json" class="primary">Copy JSON Payload</button></div>
+<div class="actions"><button type="button" id="submit-suggest" class="primary">Submit Quarantined Suggestion</button><button type="button" id="copy-json">Copy JSON Payload</button></div>
 <p id="builder-status" class="small" role="status">Fill the fields to preview JSON.</p>
+<div id="suggest-result" class="receipt" role="status" aria-live="polite">Submit a valid payload to receive a quarantined receipt. Nothing here is treated as Verified.</div>
 </section>
 <section aria-labelledby="formulas-title">
 <h2 id="formulas-title">Signed formulas, bounds, and tips</h2>
@@ -1156,6 +1222,7 @@ def build_llms(bundle: dict) -> str:
         f"- Guide: {pages_link('llms.txt', 'llms.txt')}",
         f"- API description: {pages_link('openapi.json', 'openapi.json')}",
         f"- Intake schema: {pages_link('schemas/intake_schema.json', 'schemas/intake_schema.json')}",
+        f"- Intake config: {pages_link('intake_config.json', 'intake_config.json')}",
         f"- Calculator script: {pages_link('assets/calculators.js', 'assets/calculators.js')}",
         f"- Repository README: {pages_link('README.md', 'README.md')}",
         "",
@@ -1230,7 +1297,7 @@ def build_llms(bundle: dict) -> str:
             "",
             "## Suggestion box",
             "",
-            f"The human page has a Copy-Paste JSON Builder (Static Beta) whose fields match {pages_link('schemas/intake_schema.json', 'schemas/intake_schema.json')}:",
+            f"The human page has a Quarantined Suggestion Box whose fields match {pages_link('schemas/intake_schema.json', 'schemas/intake_schema.json')}:",
             "",
             "- version (required string): minLength: 1, maxLength: 32, allowed pattern ^[A-Za-z0-9._-]{1,32}$. Forbidden sequences: .., //, ://, \\, <>, %2e, %2f, CR/LF.",
             '- entry_id (optional string): allowed values "11", "12", "13", or "14". No minLength or maxLength. Forbidden sequences: .., //, ://, \\, <>, %2e, %2f, CR/LF.',
@@ -1239,7 +1306,12 @@ def build_llms(bundle: dict) -> str:
             "- observed (required string): minLength: 1, maxLength: 160, allowed pattern ^[^\\\\<>\\r\\n]{1,160}$. Forbidden sequences: .., //, ://, \\, <>, %2e, %2f, CR/LF. Math punctuation %, :, and / are allowed here.",
             "- test_ref (required string): minLength: 1, maxLength: 120, allowed pattern ^[A-Za-z0-9._/-]{1,120}$. Forbidden sequences: .., //, ://, \\, <>, %2e, %2f, CR/LF, and also % or :.",
             "",
-            "GitHub Pages is read-only static hosting, so there is no live POST endpoint. Copy the JSON and paste it into a repository issue for quarantined review.",
+            f"Live quarantined intake: POST {INTAKE_SUGGEST} with Content-Type application/json. Health check: GET {INTAKE_HEALTH}.",
+            f"Public intake config: {pages_link('intake_config.json', 'intake_config.json')}.",
+            "A valid submission returns HTTP 201 with status QUARANTINED and a receipt_id. Invalid or empty payloads return HTTP 422. The Worker rate-limits to 10 submissions per hour per IP and returns HTTP 429 when that limit is reached.",
+            "Accepted suggestions are quarantined and unverified pending review. They are never auto-merged into Verified formulas.",
+            "GitHub Pages remains read-only static hosting. The live POST endpoint is the separate intake Worker above. Copying the JSON into a repository issue is still available as a fallback for quarantined review.",
+            "Browser callers from https://bunsinthesky.github.io are allowed by CORS. AI callers can POST the same JSON schema without a browser Origin header.",
             "",
         ]
     )
