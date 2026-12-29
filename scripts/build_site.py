@@ -95,7 +95,7 @@ def record_rows_html(rows: list[dict]) -> str:
         )
         parts.append(
             "<tr>"
-            f"<td>{esc(row['id'])}</td>"
+            f"<td class='id'>{esc(row['id'])}</td>"
             "<td>"
             f"<strong>{esc(row['title'])}</strong>"
             f"<div class='q'>{esc(row['player_question'])}</div>"
@@ -104,7 +104,7 @@ def record_rows_html(rows: list[dict]) -> str:
             f"<div class='meta'>Bounds: {esc(row['bounds'])}</div>"
             f"<div class='meta'>Tip: {esc(row['player_tip'])}</div>"
             "</td>"
-            f"<td><code class='hash'>{esc(row['verification_hash'])}</code></td>"
+            f"<td class='hashcell'><code class='hash'>{esc(row['verification_hash'])}</code></td>"
             "</tr>"
         )
     return "".join(parts)
@@ -302,8 +302,8 @@ h1{font-size:clamp(32px,5vw,52px);line-height:1.08;margin:0 0 14px} .lead{font-s
 .hero{padding:28px 0 18px} section{margin:0 0 32px} h2{font-size:26px;margin:0 0 8px} h3{margin:0 0 8px}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
 .sub,.meta,.small,.q{color:var(--muted)} .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
-table{width:100%;border-collapse:collapse;font-size:13px} th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
-code,.hash,pre{font-family:ui-monospace,monospace;font-size:12px;overflow-wrap:anywhere} .hash{display:block}
+.tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch} table{width:100%;border-collapse:collapse;font-size:13px} th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
+code,.hash,pre{font-family:ui-monospace,monospace;font-size:12px;overflow-wrap:anywhere} .hash{display:block} pre{white-space:pre-wrap;word-break:break-all;overflow-x:auto} td.id,th.id{white-space:nowrap;width:2.5rem}
 .ex{margin-top:6px} button,.button{font:inherit;font-weight:650;border-radius:8px;padding:9px 13px;cursor:pointer;border:1px solid #52647d;background:#1d2c42;color:#fff}
 .primary{background:#86efac;border-color:#86efac;color:#052e16} .danger{background:#3f1d25;border-color:#f87171;color:#fecaca}
 .actions{display:flex;gap:8px;flex-wrap:wrap} .receipt{margin-top:14px;padding:12px;border-radius:9px;background:#0b1423;border:1px solid var(--line)}
@@ -312,7 +312,19 @@ code,.hash,pre{font-family:ui-monospace,monospace;font-size:12px;overflow-wrap:a
 .key{font:12px ui-monospace,monospace;color:#fde68a;margin-left:6px}
 input,select,textarea{width:100%;background:#111827;color:#fff;border:1px solid #64748b;border-radius:8px;padding:9px}
 svg{display:block;width:100%;height:auto;margin:8px 0} footer{border-top:1px solid var(--line);padding:18px 0 28px;color:var(--muted);font-size:13px}
-@media(max-width:850px){.grid3{grid-template-columns:1fr}}
+@media(max-width:850px){.grid3{grid-template-columns:1fr} table{font-size:12px}}
+@media(max-width:700px){
+.records table,.records thead,.records tbody,.records th,.records td,.records tr{display:block;width:100%}
+.records caption{display:block;width:auto;text-align:left}
+.records thead{display:none}
+.records tr{border-bottom:1px solid var(--line);padding:10px 0}
+.records td{border:0;padding:4px 0}
+.records td.id{font-weight:800}
+.records td.id::before{content:"ID "; color:var(--muted); font-weight:650}
+.records td.hashcell::before{content:"SHA-256 verification hash"; display:block; color:var(--muted); font-size:12px; margin-bottom:4px}
+.records .hash{word-break:break-all}
+p, .small, .lead{overflow-wrap:anywhere}
+}
 """.strip()
 
 
@@ -536,14 +548,12 @@ function testRefOk(value) {
   return true;
 }
 function currentPayload() {
-  const payload = {
-    version: $("version").value.trim(),
-    input: $("input").value,
-    expected: $("expected").value,
-    observed: $("observed").value,
-    test_ref: $("test_ref").value.trim()
-  };
+  const payload = {version: $("version").value.trim()};
   if ($("entry_id").value) payload.entry_id = $("entry_id").value;
+  payload.input = $("input").value;
+  payload.expected = $("expected").value;
+  payload.observed = $("observed").value;
+  payload.test_ref = $("test_ref").value.trim();
   return payload;
 }
 function validatePayload(payload) {
@@ -598,6 +608,7 @@ def build_index(bundle: dict, public_key: str) -> str:
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
 <title>Verified Gaming &amp; Balance Math Beta</title>
 <style>
 {CSS}
@@ -622,10 +633,10 @@ def build_index(bundle: dict, public_key: str) -> str:
 <section id="records" aria-labelledby="records-title">
 <h2 id="records-title">Signed verified records</h2>
 <p class="sub">These four records, formulas, worked examples, and hashes are copied from the signed math bundle. Charts and the live-game summary below are static reference context.</p>
-<div class="panel tablewrap">
+<div class="panel tablewrap records">
 <table>
 <caption class="small">Verified records 11-14 from data/math_bundle.json</caption>
-<thead><tr><th>ID</th><th>Title, equation, example, bounds, and tip</th><th>SHA-256 verification hash</th></tr></thead>
+<thead><tr><th class="id">ID</th><th>Title, equation, example, bounds, and tip</th><th>SHA-256 verification hash</th></tr></thead>
 <tbody>
 {record_rows_html(rows)}
 </tbody>
